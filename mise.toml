@@ -1,0 +1,14 @@
+# Mise 工程协议：纯静态 HTML 站点（无 package.json、无构建步骤）
+# 预览与发布均由 Python 内置 http.server 提供静态文件服务
+
+[tools]
+python = "3.12"
+
+[tasks.dev]
+description = "开发预览：在项目根目录以 0.0.0.0:3015 提供静态页面服务"
+run = "python -m http.server 3015 --bind 0.0.0.0"
+
+# 发布协议（meoo.deploy）置于文件末尾，避免后续任务块被误并入该表
+[meoo.deploy]
+mode = "static"
+output = "."

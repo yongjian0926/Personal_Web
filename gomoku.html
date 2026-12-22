@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b0b0b">
+<title>Gomoku | Yongjian Wang</title>
+<link rel="stylesheet" href="arcade.css?v=20261212b">
+<style>
+  .board-wrap{ display:flex; justify-content:center; }
+  #board{ display:block; border-radius:10px; border:1px solid var(--border-strong); touch-action:manipulation; max-width:100%; cursor:pointer; }
+  /* 顶栏留出：遮罩从导航栏下沿起，不遮挡返回键/设置键所在那一行 */
+  .overlay{ position:fixed; top:calc(var(--nav-h) + env(safe-area-inset-top, 0px)); left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(0,0,0,.72); color:#fff; text-align:center; padding:24px; z-index:300; }
+  html.light .overlay{ background:rgba(247,246,243,.92); color:#1e1d1a; }
+  .overlay h3{ font-size:1.4rem; letter-spacing:2px; color:var(--c1); }
+  .overlay p{ font-size:.85rem; letter-spacing:.6px; opacity:.85; max-width:420px; line-height:1.7; }
+
+  /* 设置弹窗 */
+  /* 弹窗动画：JS 用 hidden + .open/.closing 三态驱动。
+     打开：先移除 hidden（此时仍是关闭样式），下一帧加 .open 触发入场过渡；
+     关闭：加 .closing 播退场，transitionend/兜底定时后才真正 hidden。 */
+  .modal-mask{
+    position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(0px); padding:20px;
+    opacity:0; visibility:hidden; pointer-events:none; will-change:opacity;
+    transition:opacity .34s ease, visibility .34s ease, backdrop-filter .34s ease;
+  }
+  .modal-mask.open{
+    opacity:1; visibility:visible; pointer-events:auto; backdrop-filter: blur(3px);
+    transition:opacity .3s ease, visibility .3s ease, backdrop-filter .3s ease;
+  }
+  .modal-mask.closing{
+    opacity:0; visibility:hidden; pointer-events:none; backdrop-filter: blur(0px);
+    transition:opacity .22s ease-in, visibility .22s ease-in, backdrop-filter .22s ease-in;
+  }
+  .modal{
+    width:min(360px, 92vw); border:1px solid var(--border-strong); border-radius:16px;
+    background: var(--panel-solid, #141312); color: var(--text);
+    box-shadow:0 24px 60px rgba(0,0,0,.45); overflow:hidden;
+    transform:translateY(26px) scale(.94); opacity:0; will-change:transform,opacity;
+    transition:transform .36s cubic-bezier(.34,1.42,.5,1), opacity .24s ease;
+  }
+  .modal-mask.open .modal{ transform:translateY(0) scale(1); opacity:1; }
+  .modal-mask.closing .modal{ transform:translateY(18px) scale(.95); opacity:0;
+    transition:transform .22s cubic-bezier(.4,0,1,1), opacity .18s ease-in; }
+  /* 设置组交错渐入 */
+  .modal-mask .set-group{ opacity:0; transform:translateY(12px); }
+  .modal-mask.open .set-group{
+    opacity:1; transform:translateY(0);
+    transition:opacity .3s ease .12s, transform .3s cubic-bezier(.16,1,.3,1) .12s;
+  }
+  .modal-mask.open .set-group:nth-of-type(2){ transition-delay:.18s, .18s; }
+  .modal-mask.open .set-group:nth-of-type(3){ transition-delay:.24s, .24s; }
+  @media (prefers-reduced-motion: reduce){
+    .modal-mask, .modal-mask.open, .modal-mask.closing, .modal,
+    .modal-mask.open .modal, .modal-mask.closing .modal,
+    .modal-mask .set-group, .modal-mask.open .set-group{ transition-duration:.01s !important; transition-delay:0s !important; }
+  }
+  html.light .modal{ background:#faf9f6; box-shadow:0 24px 60px rgba(0,0,0,.18); }
+  .modal-head{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 18px; border-bottom:1px solid var(--border);
+  }
+  .modal-head h4{ margin:0; font-size:.95rem; letter-spacing:1.5px; color: var(--c1); }
+  .modal-close{
+    border:none; background:none; color: var(--text-dim); font-size:1.1rem; cursor:pointer;
+    width:28px; height:28px; border-radius:8px; transition:.2s;
+  }
+  .modal-close:hover{ color: var(--text); background: var(--key-hover); }
+  .modal-body{ padding:16px 18px 20px; display:flex; flex-direction:column; gap:16px; }
+  .set-group label{ display:block; font-size:.7rem; text-transform:uppercase; letter-spacing:1.2px; opacity:.65; margin-bottom:8px; }
+  .seg{ display:flex; gap:8px; }
+  .seg button{
+    flex:1; padding:9px 0; border-radius:10px; border:1px solid var(--border-strong);
+    background:transparent; color:var(--text-dim); font-size:.8rem; letter-spacing:.6px; cursor:pointer; transition:.2s;
+  }
+  .seg button.on, .seg button.active{ background:var(--c1); color:#17130a; border-color:transparent; font-weight:700; }
+  /* GAME 组动作按钮（Restart/Undo）：点击时金色按压反馈；
+     :active 在 iOS Safari 对 button 不可靠，补 touchstart/touchend 挂 .press 类兜底 */
+  .set-actions button:active, .set-actions button.press{
+    background:var(--c1); color:#17130a; border-color:transparent; font-weight:700; transform:scale(.96);
+  }
+</style>
+</head>
+<body>
+<nav class="top-nav">
+  <a href="arcade.html" class="back-btn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Arcade</span></a>
+  <div class="game-title" id="gameTitle"><span class="accent">◆</span> <span id="gameBaseTitle">Gomoku</span></div>
+  <div class="nav-actions">
+    <button class="icon-btn" onclick="toggleTheme()" aria-label="Theme"><svg id="themeIcon" viewBox="0 0 24 24"></svg></button>
+    <button class="icon-btn" id="settingsBtn" onclick="toggleSettings()" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button class="icon-btn" id="langBtn" onclick="toggleLanguage()">中</button>
+  </div>
+</nav>
+
+<div class="shell">
+  <div class="hud">
+    <div class="stat"><span class="stat-label" data-i18n="black">Black</span><span class="stat-value" id="statB">—</span></div>
+    <div class="stat"><span class="stat-label" data-i18n="modeLabel">Mode</span><span class="stat-value c1" id="hudMode">VS Computer</span></div>
+    <div class="stat"><span class="stat-label" data-i18n="white">White</span><span class="stat-value" id="statW">—</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="board-wrap"><canvas id="board"></canvas></div>
+    <div class="kbd-hint" data-i18n="hint">Black moves first. Get five in a row to win.</div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <h3 id="ovTitle" data-i18n="readyTitle">Ready?</h3>
+  <p id="ovText" data-i18n="readyText">You play Black. Tap an intersection to place a stone.</p>
+  <button class="btn btn-primary" id="ovBtn" data-i18n="start">Start</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-mask" id="settingsModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal-head">
+      <h4 id="setTitle" data-i18n="settings">Settings</h4>
+      <button class="modal-close" onclick="closeSettings()" aria-label="Close">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="set-group">
+        <label data-i18n="modeLabel">Mode</label>
+        <div class="seg">
+          <button data-mode="ai" data-i18n="modeAi">VS Computer</button>
+          <button data-mode="pvp" data-i18n="modePvp">Two Players</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="firstLabel">First Move</label>
+        <div class="seg">
+          <button data-first="b" data-i18n="firstBlack">Black First</button>
+          <button data-first="w" data-i18n="firstWhite">White First</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="game">Game</label>
+        <div class="seg set-actions">
+          <button id="restartBtnSet" data-i18n="restart">Restart</button>
+          <button id="undoBtnSet" data-i18n="undo">Undo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.GAME_I18N={
+  en:{ title:'Gomoku', modeAi:'VS Computer', modePvp:'Two Players', settings:'Settings', modeLabel:'Mode', game:'Game',
+    black:'Black', white:'White', turn:'Turn',
+    readyTitle:'Ready?', readyText:'You play Black and move first. Tap any intersection to place a stone.',
+    start:'Start', restart:'Restart', undo:'Undo',
+    firstLabel:'First Move', firstBlack:'Black First', firstWhite:'White First', youAre:'You play ',
+    hint:'Black moves first. Connect five stones in any direction to win.',
+    youMove:'Your move', aiMove:'Computer is thinking',
+    blackMove:'Black to move', whiteMove:'White to move',
+    winBlack:'Black wins', winWhite:'White wins', draw:'Board is full',
+    over:'Game over', finalBoard:'Final board'
+  },
+  zh:{ title:'五子棋', modeAi:'人机对战', modePvp:'双人对战', settings:'设置', modeLabel:'模式', game:'对局',
+    black:'黑子', white:'白子', turn:'轮走',
+    readyTitle:'准备好了吗？', readyText:'你执黑先行。点击任意交叉点落子。',
+    start:'开始', restart:'重新开始', undo:'悔棋',
+    firstLabel:'先后手', firstBlack:'黑先', firstWhite:'白先', youAre:'你执',
+    hint:'黑棋先行，横竖斜任意方向先连成五子者胜。',
+    youMove:'轮到你', aiMove:'电脑思考中',
+    blackMove:'轮到黑方', whiteMove:'轮到白方',
+    winBlack:'黑方获胜', winWhite:'白方获胜', draw:'棋盘已满',
+    over:'对局结束', finalBoard:'最终棋盘'
+  }
+};
+
+var N=15;                    // 15×15
+var canvas=document.getElementById('board'), ctx=canvas.getContext('2d');
+var cell=34, pad=22;
+var grid=[];                 // null / 'b' / 'w'
+var turnColor='b';
+var over=false, running=false;
+// 先后手/模式偏好记忆（键名沿用 arcade.js 的 yw_ 前缀风格）
+function loadPrefs(){ try { return JSON.parse(localStorage.getItem('yw_gomoku_prefs')||'{}')||{}; } catch(e){ return {}; } }
+function savePrefs(){ try { localStorage.setItem('yw_gomoku_prefs', JSON.stringify({mode:mode, playerColor:playerColor})); } catch(e){ /* 隐私模式忽略 */ } }
+var _prefs=loadPrefs();
+var mode=_prefs.mode==='pvp'?'pvp':'ai';
+var playerColor=_prefs.playerColor==='w'?'w':'b';   // 人机对战时玩家执哪色（先后手设置）；黑方永远先走
+var aiColor=function(){ return playerColor==='b'?'w':'b'; };
+var humanTurn=function(){ return mode==='pvp' || turnColor===playerColor; };
+var movesHistory=[];
+var lastMove=-1;
+var winLine=[];
+
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function idx(r,c){ return r*N+c; }
+function rowOf(i){ return Math.floor(i/N); }
+function colOf(i){ return i%N; }
+function inside(r,c){ return r>=0&&r<N&&c>=0&&c<N; }
+
+function newGame(){
+  grid=new Array(N*N).fill(null);
+  turnColor='b'; over=false; movesHistory=[]; lastMove=-1; winLine=[];
+}
+
+/* 当前局面轮到谁：按盘上黑白子数判定（黑先，黑多则轮白） */
+function turnFromBoard(){
+  var blacks=grid.filter(function(v){ return v==='b'; }).length;
+  var whites=grid.filter(function(v){ return v==='w'; }).length;
+  return blacks>whites ? 'w' : 'b';
+}
+
+/* 胜负判定：返回连成的坐标数组或 null */
+function checkWin(i, color){
+  var r=rowOf(i), c=colOf(i);
+  var dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(var d=0;d<dirs.length;d++){
+    var dr=dirs[d][0], dc=dirs[d][1];
+    var line=[i];
+    for(var s=1;s<5;s++){
+      var rr=r+dr*s, cc=c+dc*s;
+      if(!inside(rr,cc)||grid[idx(rr,cc)]!==color) break;
+      line.push(idx(rr,cc));
+    }
+    for(var s2=1;s2<5;s2++){
+      var rr2=r-dr*s2, cc2=c-dc*s2;
+      if(!inside(rr2,cc2)||grid[idx(rr2,cc2)]!==color) break;
+      line.unshift(idx(rr2,cc2));
+    }
+    if(line.length>=5) return line.slice(0,5).length>=5?line:null;
+  }
+  return null;
+}
+
+function isFull(){ return grid.every(function(v){ return v; }); }
+
+/* 评估某点对某方的价值 */
+function pointScore(i, color){
+  if(grid[i]) return -999999;
+  var r=rowOf(i), c=colOf(i);
+  var dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  var total=0;
+  dirs.forEach(function(d){
+    var count=1, openEnds=0, blocked=0;
+    [1,-1].forEach(function(sign){
+      for(var s=1;s<5;s++){
+        var rr=r+d[0]*s*sign, cc=c+d[1]*s*sign;
+        if(!inside(rr,cc)){ blocked++; break; }
+        var v=grid[idx(rr,cc)];
+        if(v===color){ count++; }
+        else if(!v){ openEnds++; break; }
+        else { blocked++; break; }
+      }
+    });
+    var base=0;
+    if(count>=5) base=1000000;
+    else if(count===4) base = openEnds>=2?100000:(openEnds===1?12000:0);
+    else if(count===3) base = openEnds>=2?8000:(openEnds===1?900:0);
+    else if(count===2) base = openEnds>=2?600:(openEnds===1?100:0);
+    else base = openEnds>=2?40:10;
+    total+=base;
+  });
+  // 中心偏好
+  total += (7-Math.abs(r-7)) * 2 + (7-Math.abs(c-7)) * 2;
+  return total;
+}
+
+function aiChoose(){
+  var best=null, bestScore=-Infinity;
+  // 只考虑已有棋子周围两圈，加快速度
+  var candidates=[];
+  if(!movesHistory.length){
+    // 空盘开局：天元及四角星位随机，避免每局首着雷同
+    var opens=[[7,7],[3,3],[3,11],[11,3],[11,11]];
+    var o=opens[Math.floor(Math.random()*opens.length)];
+    return idx(o[0],o[1]);
+  }
+  for(var i=0;i<N*N;i++){
+    if(grid[i]) continue;
+    var r=rowOf(i), c=colOf(i), near=false;
+    for(var dr=-2;dr<=2&&!near;dr++) for(var dc=-2;dc<=2;dc++){
+      var rr=r+dr, cc=c+dc;
+      if(inside(rr,cc)&&grid[idx(rr,cc)]){ near=true; break; }
+    }
+    if(near) candidates.push(i);
+  }
+  if(!candidates.length){
+    for(var k=0;k<N*N;k++) if(!grid[k]) candidates.push(k);
+  }
+
+  candidates.forEach(function(i){
+    var attack=pointScore(i,aiColor());
+    var defend=pointScore(i,playerColor);
+    var sc = attack*1.08 + defend*1.0 + Math.random()*8;
+    if(sc>bestScore){ bestScore=sc; best=i; }
+  });
+  return best;
+}
+
+/* 坐标换算 */
+function toPixel(r,c){ return { x: pad + c*cell, y: pad + r*cell }; }
+function pixelToSquare(px,py){
+  var c=Math.round((px-pad)/cell), r=Math.round((py-pad)/cell);
+  if(!inside(r,c)) return -1;
+  var pt=toPixel(r,c);
+  if(Math.hypot(px-pt.x, py-pt.y) > cell*0.55) return -1;
+  return idx(r,c);
+}
+
+canvas.addEventListener('click',function(e){
+  if(!running||over) return;
+  if(!humanTurn()) return;   // AI 思考中锁定
+  var rect=canvas.getBoundingClientRect();
+  var w=pad*2+(N-1)*cell;
+  var x=(e.clientX-rect.left)/rect.width*w;
+  var y=(e.clientY-rect.top)/rect.height*w;
+  var sq=pixelToSquare(x,y);
+  if(sq<0||grid[sq]) return;
+  place(sq);
+});
+
+function place(i){
+  grid[i]=turnColor;
+  movesHistory.push(i);
+  lastMove=i;
+
+  var line=checkWin(i,turnColor);
+  if(line){ winLine=line; over=true; running=false; draw(); endGame(turnColor); return; }
+  if(isFull()){ over=true; running=false; draw(); endGame(null); return; }
+
+  turnColor = turnColor==='b'?'w':'b';
+  updateHud(); draw();
+
+  if(mode==='ai' && !humanTurn()){
+    setTimeout(function(){
+      var m=aiChoose();
+      if(m===null||m===undefined){ return; }
+      place(m);
+    },240);
+  }
+}
+
+/* 终局结果页用图：直接抓取 draw() 刚画完的最后一帧整张棋盘，
+   即"当时最后下完的实时棋盘"，含全部落子、最后一手标记与获胜五连金线。 */
+function buildFinalBoardImage(){
+  var t=window.GAME_I18N[window.currentLang];
+  var dataUrl='';
+  try { dataUrl=canvas.toDataURL('image/png'); } catch(e){ dataUrl=''; }
+  if(!dataUrl) return null;
+  var fig=document.createElement('figure');
+  fig.className='final-board-figure';
+  var img=document.createElement('img');
+  img.src=dataUrl;
+  img.alt=t.finalBoard||'Final board';
+  img.setAttribute('role','img');
+  fig.appendChild(img);
+  var cap=document.createElement('figcaption');
+  cap.textContent=t.finalBoard||'Final board';
+  fig.appendChild(cap);
+  return fig;
+}
+
+function endGame(winner){
+  var build = function(){
+    var t=window.GAME_I18N[window.currentLang];
+    var RD=window.RESULT_I18N||{}; var r=RD[window.currentLang]||RD.en||{gameOver:'Game over',score:'Score',draw:'Draw',youWin:'You win',computerWins:'Computer wins'};
+    var outcome = !winner ? t.draw : (winner==='b'?t.winBlack:t.winWhite);
+    var final = !winner ? r.draw : (mode==='ai' ? (winner===playerColor?r.youWin:r.computerWins) : outcome);
+    var opts={ title:r.gameOver, primary:outcome, final:final, restart:t.restart };
+    /* 五子棋结果页展示终局整张实时棋盘图，而不是得分 */
+    var boardImg = (winLine && winLine.length>=5) ? buildFinalBoardImage() : null;
+    if(boardImg){
+      opts.visual=boardImg;
+    } else {
+      /* 平局或无法生成图片时，退回显示双方落子数 */
+      var bScore=grid.filter(function(v){ return v==='b'; }).length;
+      var wScore=grid.filter(function(v){ return v==='w'; }).length;
+      opts.scores=[{label:t.black,value:bScore,scoreLabel:r.score},{label:t.white,value:wScore,scoreLabel:r.score}];
+    }
+    opts.render = build;
+    return opts;
+  };
+  var result = build();
+  if(window.showResultScreen) window.showResultScreen(result);
+  else showOverlay(result.title, result.primary);
+}
+
+function updateHud(){
+  var t=window.GAME_I18N[window.currentLang];
+  var hudModeEl=document.getElementById('hudMode');
+  if(!over) hudModeEl.textContent = mode==='ai' ? (t.youAre + (playerColor==='b'?t.black:t.white)) : t.modePvp;
+  var blacks=movesHistory.filter(function(i){ return grid[i]==='b'; }).length;
+  var whites=movesHistory.filter(function(i){ return grid[i]==='w'; }).length;
+  document.getElementById('statB').textContent=blacks;
+  document.getElementById('statW').textContent=whites;
+}
+
+/* 渲染 */
+function resize(){
+  var avail=Math.min(document.querySelector('.shell').clientWidth-30, window.innerHeight*0.72, 560);
+  cell=Math.floor((avail - pad*2) / (N-1));
+  var w=pad*2+cell*(N-1);
+  var dpr=window.devicePixelRatio||1;
+  canvas.width=w*dpr; canvas.height=w*dpr;
+  canvas.style.width=w+'px'; canvas.style.height=w+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  draw();
+}
+
+function draw(){
+  var light=document.documentElement.classList.contains('light');
+  var w=pad*2+cell*(N-1);
+  ctx.clearRect(0,0,w,w);
+
+  // 棋盘底色
+  var base1 = light ? '#f5ead2' : '#241f18';
+  var base2 = light ? '#efe2c4' : '#1e1a14';
+  var g=ctx.createLinearGradient(0,0,w,w);
+  g.addColorStop(0,base1); g.addColorStop(1,base2);
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,w);
+
+  // 网格
+  ctx.strokeStyle = light ? 'rgba(90,70,35,.55)' : 'rgba(212,175,55,.35)';
+  ctx.lineWidth=1;
+  for(var i=0;i<N;i++){
+    var p=pad+i*cell;
+    ctx.beginPath(); ctx.moveTo(pad,p); ctx.lineTo(pad+(N-1)*cell,p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p,pad); ctx.lineTo(p,pad+(N-1)*cell); ctx.stroke();
+  }
+
+  // 星位
+  [[3,3],[3,11],[11,3],[11,11],[7,7]].forEach(function(sp){
+    var pt=toPixel(sp[0],sp[1]);
+    ctx.fillStyle = light ? 'rgba(90,70,35,.75)' : 'rgba(212,175,55,.65)';
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,Math.max(2,cell*0.09),0,Math.PI*2); ctx.fill();
+  });
+
+  // 棋子
+  for(var s=0;s<N*N;s++){
+    var v=grid[s];
+    if(!v) continue;
+    var p2=toPixel(rowOf(s),colOf(s));
+    var rad=cell*0.42;
+
+    ctx.save();
+    ctx.shadowColor = light ? 'rgba(60,50,30,.35)' : 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = cell*0.18;
+    ctx.shadowOffsetY = cell*0.06;
+
+    var grad=ctx.createRadialGradient(p2.x-rad*0.35,p2.y-rad*0.4,rad*0.15,p2.x,p2.y,rad);
+    if(v==='b'){ grad.addColorStop(0,'#5a5a66'); grad.addColorStop(1,'#111116'); }
+    else { grad.addColorStop(0,'#ffffff'); grad.addColorStop(1,'#c9c9d2'); }
+    ctx.fillStyle=grad;
+    ctx.beginPath(); ctx.arc(p2.x,p2.y,rad,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+
+    if(s===lastMove){
+      ctx.strokeStyle = v==='b' ? 'rgba(212,175,55,.95)' : 'rgba(224,49,49,.9)';
+      ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(p2.x,p2.y,rad*0.42,0,Math.PI*2); ctx.stroke();
+    }
+  }
+
+  // 胜利连线
+  if(winLine&&winLine.length){
+    ctx.strokeStyle='rgba(212,175,55,.95)';
+    ctx.lineWidth=Math.max(3,cell*0.1);
+    ctx.lineCap='round';
+    var a=toPixel(rowOf(winLine[0]),colOf(winLine[0]));
+    var b=toPixel(rowOf(winLine[winLine.length-1]),colOf(winLine[winLine.length-1]));
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  }
+}
+
+/* 流程 */
+function start(){
+  newGame(); running=true; hideOverlay(); updateHud(); draw();
+  aiFirstPlaced=false;
+  // 电脑先手（玩家执白）：空盘时 AI 直接落天元
+  if(mode==='ai' && playerColor==='w'){
+    if(aiFirstTimer) clearTimeout(aiFirstTimer);
+    aiFirstTimer=setTimeout(bootAiFirst, 320);
+  }
+}
+function showOverlay(title,text){
+  var ov=document.getElementById('overlay');
+  document.getElementById('ovTitle').textContent=title;
+  document.getElementById('ovText').textContent=text;
+  document.getElementById('ovBtn').textContent=window.GAME_I18N[window.currentLang].restart;
+  /* 必须同时清掉 inline display：HTML 标签上写了 style="display:none"，
+     只移除 hidden 属性会被 inline 样式压住导致浮层永远不可见 */
+  ov.hidden=false; ov.style.display='flex';
+}
+function hideOverlay(){ if(window.clearGameResultUI) window.clearGameResultUI(); var ov=document.getElementById('overlay'); ov.hidden=true; ov.style.display='none'; }
+
+document.getElementById('ovBtn').addEventListener('click',start);
+document.getElementById('restartBtnSet').addEventListener('click',function(){ closeSettings(); syncSettingsBtn(); start(); });
+/* 触摸按压反馈：iOS Safari 对 button 的 :active 不可靠，touchstart/touchend/cancel 挂 .press 类兜底 */
+['restartBtnSet','undoBtnSet'].forEach(function(id){
+  var b=document.getElementById(id);
+  b.addEventListener('touchstart',function(){ b.classList.add('press'); },{passive:true});
+  b.addEventListener('touchend',function(){ b.classList.remove('press'); },{passive:true});
+  b.addEventListener('touchcancel',function(){ b.classList.remove('press'); },{passive:true});
+});
+document.getElementById('undoBtnSet').addEventListener('click',function(){
+  closeSettings();
+  if(over){ return; }
+  // 回退到玩家回合：末步若是AI所走先撤，再撤玩家一步
+  var steps = (mode==='ai' && movesHistory.length>=2) ? 2 : 1;
+  for(var k=0;k<steps;k++){
+    var i=movesHistory.pop();
+    if(i!==undefined){ grid[i]=null; }
+  }
+  turnColor = turnFromBoard();
+  if(mode==='ai' && turnColor!==playerColor){
+    var j=movesHistory.pop();
+    if(j!==undefined){ grid[j]=null; }
+    turnColor = turnFromBoard();
+  }
+  lastMove = movesHistory.length?movesHistory[movesHistory.length-1]:-1;
+  winLine=[]; over=false; running=true;
+  updateHud(); draw();
+});
+
+document.querySelectorAll('[data-first]').forEach(function(b){
+  b.addEventListener('click',function(){
+    if(playerColor===b.dataset.first) return;
+    playerColor=b.dataset.first; syncModeUI(); savePrefs(); start();
+  });
+});
+
+document.querySelectorAll('[data-mode]').forEach(function(b){
+  b.addEventListener('click',function(){
+    if(mode===b.dataset.mode) return;
+    document.querySelectorAll('[data-mode]').forEach(function(x){ x.classList.remove('active'); });
+    b.classList.add('active'); mode=b.dataset.mode; savePrefs(); start();
+  });
+});
+
+/* ---------- 设置弹窗 ---------- */
+function syncModeUI(){
+  document.querySelectorAll('[data-mode]').forEach(function(x){
+    x.classList.toggle('active', x.dataset.mode===mode);
+  });
+  document.querySelectorAll('[data-first]').forEach(function(x){
+    x.classList.toggle('active', x.dataset.first===playerColor);
+  });
+}
+var _modalTimer=null;
+/* 顶栏齿轮按钮：弹窗开→关、关→开 切换 */
+function toggleSettings(){
+  var m=document.getElementById('settingsModal');
+  if(m.hidden){ openSettings(); } else { closeSettings(); }
+  syncSettingsBtn();
+}
+/* 齿轮高亮与弹窗状态同步（遮罩/✕/Esc 关闭时也要取消高亮） */
+function syncSettingsBtn(){
+  var b=document.getElementById('settingsBtn');
+  var m=document.getElementById('settingsModal');
+  var isOpen=!m.hidden && !m.classList.contains('closing');
+  if(b) b.classList.toggle('active', isOpen);
+}
+function openSettings(){
+  syncModeUI();
+  var m=document.getElementById('settingsModal');
+  if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+  m.classList.remove('closing');
+  if(!m.hidden && m.classList.contains('open')) return; // 已完全打开
+  m.hidden=false;
+  void m.offsetWidth;            // 强制重排，确保初始态生效、入场过渡不被跳过
+  requestAnimationFrame(function(){ m.classList.add('open'); });
+}
+function closeSettings(){
+  var m=document.getElementById('settingsModal');
+  if(m.hidden || m.classList.contains('closing')) return;
+  m.classList.remove('open');
+  m.classList.add('closing');
+  syncSettingsBtn();
+  var done=function(){
+    if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+    m.classList.remove('closing'); m.hidden=true;
+  };
+  m.addEventListener('transitionend', function h(ev){
+    if(ev.target!==m) return;
+    m.removeEventListener('transitionend', h); done();
+  });
+  _modalTimer=setTimeout(done, 300);   // 兜底：过渡事件缺失也能收起
+}
+document.getElementById('settingsModal').addEventListener('click',function(e){
+  if(e.target===this){ closeSettings(); syncSettingsBtn(); }
+});
+window.addEventListener('keydown',function(e){
+  if(e.key==='Escape' && !document.getElementById('settingsModal').hidden){ closeSettings(); syncSettingsBtn(); }
+});
+
+window.onLangChange=function(){ updateHud(); };
+window.onThemeChange=function(){ draw(); };
+
+newGame(); running=true; resize();
+// 电脑先手（玩家执白）恢复：进场即自动落首着。
+// 定时器在后台标签页会被浏览器节流，若页面切回前台时仍未执行，bootAiFirst 会立即补落，保证"进来就看到棋子"。
+var aiFirstPlaced=false, aiFirstTimer=null;
+function bootAiFirst(){
+  if(aiFirstPlaced || mode!=='ai' || playerColor!=='w') return;
+  if(!running || over || humanTurn()) return;
+  aiFirstPlaced=true;
+  if(aiFirstTimer){ clearTimeout(aiFirstTimer); aiFirstTimer=null; }
+  place(aiChoose());
+}
+if(mode==='ai' && playerColor==='w'){
+  draw();
+  aiFirstTimer=setTimeout(bootAiFirst, 320);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) bootAiFirst(); });
+  window.addEventListener('focus',bootAiFirst);
+}
+/* 兜底清除：浏览器若仍缓存着旧版页面（DOM 里带 ● Black ○ White 圆点图例），
+   脚本启动时立即移除该图例及其专用样式，确保任何缓存状态下都不再显示。
+   只精确匹配 .legend 容器与内联 i{border-radius:50%} 圆点特征，不碰 HUD stat */
+(function killLegacyLegend(){
+  document.querySelectorAll('.legend').forEach(function(el){ el.remove(); });
+  var dots = document.querySelectorAll('i[style*="border-radius:50%"]');
+  Array.prototype.forEach.call(dots, function(d){
+    var p = d.parentElement;
+    if (p && /^(BLACK|WHITE|黑子|白子)$/i.test((p.textContent||'').trim())) { p.remove(); }
+  });
+})();
+window.addEventListener('resize',resize);
+if(window.visualViewport){ window.visualViewport.addEventListener('resize',resize); }
+// arcade.js 在其后才加载，currentLang 初始化完成前不能刷 HUD
+window.addEventListener('DOMContentLoaded', updateHud);
+</script>
+<script src="arcade.js?v=20261212a"></script>
+</body>
+</html>

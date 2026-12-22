@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Snake | Yongjian Wang</title>
+<link rel="stylesheet" href="arcade.css?v=20261212b">
+<style>
+  .board-wrap{ position: relative; display:flex; justify-content:center; touch-action:none; }
+  #board{ display:block; border-radius:12px; background: var(--canvas); border:1px solid var(--border); max-width:100%; }
+
+  /* 手机：整页锁定在一屏内，禁止上下滚动——棋盘弹性收缩，圆盘固定小尺寸 */
+  @media (max-width: 700px){
+    html, body{ height:100%; overflow:hidden; overscroll-behavior:none; }
+    .shell{
+      display:flex; flex-direction:column;
+      height:100vh; height:100dvh;
+      padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      box-sizing:border-box;
+    }
+    .board-wrap{ flex:0 1 auto; min-height:0; }
+    /* 剩余空间沉到圆盘下方，保证一屏内固定不滚动 */
+    .dpad-spacer{ display:block; flex:1 1 auto; min-height:0; }
+  }
+
+  /* ---------- 电视遥控器式方向圆盘（仅手机显示） ---------- */
+  .dpad-pad{
+    display:none; position:relative; width:168px; height:168px; margin:26px auto 4px;
+    flex-shrink:0;
+    border-radius:50%; border:1px solid var(--border-strong);
+    background: radial-gradient(circle at 50% 42%, var(--key-hover), var(--key) 70%);
+    box-shadow: inset 0 2px 10px rgba(0,0,0,.28), 0 10px 26px rgba(0,0,0,.22);
+    touch-action:none; user-select:none; -webkit-user-select:none;
+  }
+  html.light .dpad-pad{ box-shadow: inset 0 2px 8px rgba(0,0,0,.10), 0 10px 24px rgba(0,0,0,.10); }
+  .dpad-ring{ position:absolute; inset:10px; border-radius:50%; clip-path: circle(46% at 50% 50%); }
+  /* 跟随手指的单颗光点：全圆盘只有这一个光晕，位置由 JS 用 transform 驱动；
+     尺寸与 glowRing 的 visR 联动（半径+blur ≈ visR），保证贴边时不越环形带边界 */
+  /* transform-origin 用 center bottom：JS 的 translate(x,y) 把元素中心摆到环上目标点，
+     scale 以"底部中点"为锚——该锚点恰好是未缩放时光斑几何中心，缩放后光斑仍以它为中心，
+     保证小圆盘时中心精确落在 rMid 圈（穿过箭头图标）且整体不出环形带 */
+  .dpad-glow{
+    position:absolute; left:0; top:0; width:46px; height:46px; margin:-23px 0 0 -23px;
+    border-radius:50%; pointer-events:none; opacity:0; z-index:0;
+    background: radial-gradient(circle, rgba(212,175,55,.38), rgba(212,175,55,.12) 45%, transparent 70%);
+    filter: blur(2px);
+    transition: opacity .2s ease;
+    will-change: transform;
+    transform-origin: center bottom;
+  }
+  .dpad-glow.on{ opacity:1; }
+  @media (prefers-reduced-motion: reduce){ .dpad-glow{ transition-duration:.01s !important; } }
+  .dpad-zone{
+    position:absolute; width:50%; height:50%; border:none; background:transparent;
+    cursor:pointer; color: var(--text-dim); font-size:1.15rem; padding:0;
+    display:flex; align-items:center; justify-content:center; transition:color .15s;
+  }
+  /* 四个方向区仍铺满外环（保证顺/逆时针划动可连续命中），仅把箭头图标压向外侧 */
+  .dpad-zone[data-dir="up"]   { top:0; left:25%; }
+  .dpad-zone[data-dir="down"] { bottom:0; left:25%; }
+  .dpad-zone[data-dir="left"] { top:25%; left:0; }
+  .dpad-zone[data-dir="right"]{ top:25%; right:0; }
+  .dpad-zone[data-dir="up"] svg   { transform: translateY(-104%); }
+  .dpad-zone[data-dir="down"] svg { transform: translateY(104%); }
+  .dpad-zone[data-dir="left"] svg { transform: translateX(-104%); }
+  .dpad-zone[data-dir="right"] svg{ transform: translateX(104%); }
+  .dpad-zone svg{ width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; position:relative; z-index:1; }
+  .dpad-zone:active, .dpad-zone.on{ color: var(--c1); }
+  /* 两根或多根手指同时落在圆盘上时，压掉浏览器自带的 :active 高亮与光晕，
+     避免多指误触时方向图标/光晕仍然亮起 */
+  .dpad-pad.multitouch .dpad-zone:active,
+  .dpad-pad.multitouch .dpad-zone.on{ color: var(--text-dim); }
+  .dpad-pad.multitouch .dpad-glow{ opacity:0 !important; }
+  .dpad-center{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:62px; height:62px; border-radius:50%; cursor:pointer;
+    border:1px solid var(--border-strong);
+    background: linear-gradient(160deg, var(--bg-raise), var(--key));
+    color: var(--text); display:flex; align-items:center; justify-content:center;
+    box-shadow: 0 4px 14px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.06);
+    transition:.15s;
+  }
+  .dpad-center:active{ transform:translate(-50%,-50%) scale(.94); }
+  .dpad-center svg{ width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .dpad-center .ic-play{ display:none; }
+  .dpad-center.paused .ic-play{ display:block; }
+  .dpad-center.paused .ic-pause{ display:none; }
+  .dpad-cap{ text-align:center; font-size:.6rem; letter-spacing:1.4px; text-transform:uppercase; opacity:.55; margin-top:18px; padding-bottom:0; display:none; flex-shrink:0; }
+
+  /* ---------- 移动端布局 ---------- */
+  @media (max-width: 700px){
+    .info-bar{ font-size:.74rem; gap:8px 12px; padding:8px 12px; margin-bottom:10px; flex-shrink:0; }
+    .info-value{ font-size:.85rem; }
+    .panel{ padding:10px; }
+    .actions, .kbd-hint{ display:none; }
+    .dpad-pad, .dpad-cap{ display:block; }
+  }
+  .overlay{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background: rgba(0,0,0,.62); border-radius:12px; color:#fff; text-align:center; padding:20px;
+    backdrop-filter: blur(2px);
+  }
+  html.light .overlay{ background: rgba(247,246,243,.86); color:#1e1d1a; }
+  .overlay h3{ font-size:1.3rem; letter-spacing:2px; color: var(--c1); }
+  .overlay p{ font-size:.85rem; letter-spacing:.6px; opacity:.85; }
+  .p1{ color: var(--c3); } .p2{ color: var(--c2); }
+
+  /* HUD 单行信息条 */
+  .info-bar{
+    display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
+    gap:10px 18px; margin:4px auto 14px; padding:10px 18px;
+    border:1px solid var(--border); border-radius:12px; background: var(--panel, rgba(255,255,255,.03));
+    font-size:.82rem; letter-spacing:.5px; color: var(--text-dim);
+  }
+  .info-item{ display:inline-flex; align-items:baseline; gap:6px; white-space:nowrap; }
+  .info-label{ text-transform:uppercase; font-size:.68rem; opacity:.7; letter-spacing:1px; }
+  .info-value{ font-weight:700; color: var(--text); font-size:.95rem; }
+  .info-value.c3{ color: var(--c3); } .info-value.c1{ color: var(--c1); } .info-value.c2{ color: var(--c2); }
+  html.light .info-value.c1{ color:#8a5b00; } /* 浅色 HUD 下金色加深，保证最高分可读 */
+  .info-sep{ width:1px; height:18px; background: var(--border-strong); opacity:.6; }
+
+  /* 设置弹窗 */
+  /* 弹窗动画：JS 用 hidden + .open/.closing 三态驱动。
+     打开：先移除 hidden（此时仍是关闭样式），下一帧加 .open 触发入场过渡；
+     关闭：加 .closing 播退场，transitionend/兜底定时后才真正 hidden。 */
+  .modal-mask{
+    position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(0px); padding:20px;
+    opacity:0; visibility:hidden; pointer-events:none; will-change:opacity;
+    transition:opacity .34s ease, visibility .34s ease, backdrop-filter .34s ease;
+  }
+  .modal-mask.open{
+    opacity:1; visibility:visible; pointer-events:auto; backdrop-filter: blur(3px);
+    transition:opacity .3s ease, visibility .3s ease, backdrop-filter .3s ease;
+  }
+  .modal-mask.closing{
+    opacity:0; visibility:hidden; pointer-events:none; backdrop-filter: blur(0px);
+    transition:opacity .22s ease-in, visibility .22s ease-in, backdrop-filter .22s ease-in;
+  }
+  .modal{
+    width:min(360px, 92vw); border:1px solid var(--border-strong); border-radius:16px;
+    background: var(--panel-solid, #141312); color: var(--text);
+    box-shadow:0 24px 60px rgba(0,0,0,.45); overflow:hidden;
+    transform:translateY(26px) scale(.94); opacity:0; will-change:transform,opacity;
+    transition:transform .36s cubic-bezier(.34,1.42,.5,1), opacity .24s ease;
+  }
+  .modal-mask.open .modal{ transform:translateY(0) scale(1); opacity:1; }
+  .modal-mask.closing .modal{ transform:translateY(18px) scale(.95); opacity:0;
+    transition:transform .22s cubic-bezier(.4,0,1,1), opacity .18s ease-in; }
+  /* 设置组交错渐入 */
+  .modal-mask .set-group{ opacity:0; transform:translateY(12px); }
+  .modal-mask.open .set-group{
+    opacity:1; transform:translateY(0);
+    transition:opacity .3s ease .12s, transform .3s cubic-bezier(.16,1,.3,1) .12s;
+  }
+  .modal-mask.open .set-group:nth-of-type(2){ transition-delay:.18s, .18s; }
+  .modal-mask.open .set-group:nth-of-type(3){ transition-delay:.24s, .24s; }
+  @media (prefers-reduced-motion: reduce){
+    .modal-mask, .modal-mask.open, .modal-mask.closing, .modal,
+    .modal-mask.open .modal, .modal-mask.closing .modal,
+    .modal-mask .set-group, .modal-mask.open .set-group{ transition-duration:.01s !important; transition-delay:0s !important; }
+  }
+  html.light .modal{ background:#faf9f6; box-shadow:0 24px 60px rgba(0,0,0,.18); }
+  .modal-head{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 18px; border-bottom:1px solid var(--border);
+  }
+  .modal-head h4{ margin:0; font-size:.95rem; letter-spacing:1.5px; color: var(--c1); }
+  .modal-close{
+    border:none; background:none; color: var(--text-dim); font-size:1.1rem; cursor:pointer;
+    width:28px; height:28px; border-radius:8px; transition:.2s;
+  }
+  .modal-close:hover{ color: var(--text); background: var(--key-hover); }
+  .modal-body{ padding:16px 18px 20px; display:flex; flex-direction:column; gap:16px; }
+  .set-group label{ display:block; font-size:.7rem; text-transform:uppercase; letter-spacing:1.2px; opacity:.65; margin-bottom:8px; }
+  .seg{ display:flex; gap:8px; }
+  .seg button{
+    flex:1; padding:9px 6px; border-radius:10px; cursor:pointer; transition:.18s;
+    border:1px solid var(--border-strong); background: var(--key); color: var(--text-dim);
+    font-size:.8rem; letter-spacing:.4px;
+  }
+  .seg button:hover{ color: var(--text); border-color: var(--accent); }
+  .seg button.active{
+    background: linear-gradient(135deg, var(--c1), var(--c6)); color:#17130a;
+    border-color:transparent; font-weight:700;
+  }
+</style>
+</head>
+<body>
+<nav class="top-nav">
+  <a href="arcade.html" class="back-btn">
+    <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Arcade</span>
+  </a>
+  <div class="game-title" id="gameTitle"><span class="accent">◆</span> <span id="gameBaseTitle">Snake</span></div>
+  <div class="nav-actions">
+    <button class="icon-btn" onclick="toggleTheme()" aria-label="Theme"><svg id="themeIcon" viewBox="0 0 24 24"></svg></button>
+    <button class="icon-btn" id="settingsBtn" onclick="toggleSettings()" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button class="icon-btn" id="langBtn" onclick="toggleLanguage()">中</button>
+  </div>
+</nav>
+
+<div class="shell">
+  <div class="info-bar">
+    <span class="info-item"><span class="info-label" data-i18n="mode">Mode</span><span class="info-value c2" id="modeText">Solo</span></span>
+    <span class="info-sep"></span>
+    <span class="info-item"><span class="info-label" data-i18n="speed">Speed</span><span class="info-value" id="speedText">Normal</span></span>
+    <span class="info-sep coop-only" hidden></span>
+    <span class="info-item coop-only" hidden><span class="info-label" data-i18n="aiScore">AI</span><span class="info-value c2" id="scoreAi">0</span></span>
+    <span class="info-sep"></span>
+    <span class="info-item"><span class="info-label" data-i18n="score">Score</span><span class="info-value c3" id="score1">0</span></span>
+    <span class="info-sep"></span>
+    <span class="info-item"><span class="info-label" data-i18n="best">Best</span><span class="info-value c1" id="bestScore">0</span></span>
+    <span class="info-sep"></span>
+    <span class="info-item"><span class="info-label" data-i18n="state">Status</span><span class="info-value" id="statusText">Ready</span></span>
+  </div>
+
+  <div class="panel">
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+      <div class="overlay" id="overlay" hidden>
+        <h3 id="ovTitle" data-i18n="readyTitle">Ready?</h3>
+        <p id="ovText" data-i18n="readyText">Press Start. Use WASD or arrow keys, swipe on the board, or tap the arrows below.</p>
+        <button class="btn btn-primary" id="ovBtn" data-i18n="start">Start</button>
+      </div>
+    </div>
+
+    <!-- 桌面端无操作按钮：空格开始/暂停，重新开始收纳在设置弹窗 -->
+    <div class="kbd-hint" id="kbdHint" data-i18n="hint">WASD / Arrow keys to steer · Space starts &amp; pauses · Restart in Settings</div>
+  </div>
+
+  <!-- 手机：遥控器式方向圆盘，中心为暂停/继续 -->
+  <div class="dpad-pad" id="dpadPad" aria-label="Direction pad">
+    <div class="dpad-glow" id="dpadGlow"></div>
+    <div class="dpad-ring">
+      <button class="dpad-zone" data-dir="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button class="dpad-zone" data-dir="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="dpad-zone" data-dir="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="dpad-zone" data-dir="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    </div>
+    <button class="dpad-center" id="centerBtn" aria-label="Pause / Resume">
+      <svg class="ic-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>
+      <svg class="ic-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>
+    </button>
+  </div>
+  <div class="dpad-cap" data-i18n="padCap">Center key pauses · swipe the board to steer</div>
+</div>
+<div class="dpad-spacer"></div>
+
+<div class="modal-mask" id="settingsModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal-head">
+      <h4 id="setTitle" data-i18n="settings">Settings</h4>
+      <button class="modal-close" onclick="closeSettings()" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="set-group">
+        <label data-i18n="mode">Mode</label>
+        <div class="seg">
+          <button data-mode="solo" data-i18n="modeSolo">Solo</button>
+          <button data-mode="co-op" data-i18n="modeCoop">Co-op vs AI</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="speed">Speed</label>
+        <div class="seg">
+          <button data-speed="normal" data-i18n="normal">Normal</button>
+          <button data-speed="fast" data-i18n="fast">Fast</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="game">Game</label>
+        <div class="seg">
+          <button id="restartBtnSet" data-i18n="restart">Restart</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+window.GAME_I18N = {
+  en: {
+    title:'Snake',
+    settings:'Settings', mode:'Mode', speed:'Speed', game:'Game',
+    modeSolo:'Solo', modeCoop:'Co-op vs AI',
+    normal:'Normal', fast:'Fast',
+    score:'Score', best:'Best', aiScore:'AI', state:'Status',
+    readyTitle:'Ready?',
+    readyText:'Press Start. Swipe on the board to steer; WASD / arrow keys work too.',
+    readyTextCoop:'You and a friendly AI share the board. Grab the golden food first!',
+    start:'Start', restart:'Restart', pause:'Pause', resume:'Resume',
+    hint:'WASD / Arrow keys to steer · Space starts & pauses · Restart in Settings',
+    resumeHint:'Press the center key or Space to resume.',
+    padCap:'Center key pauses · swipe the board to steer',
+    stReady:'Ready', stPlaying:'Playing', stPaused:'Paused', stOver:'Over',
+    gameOver:'Game Over', finalScore:'Final score'
+  },
+  zh: {
+    title:'贪吃蛇',
+    settings:'设置', mode:'模式', speed:'速度', game:'游戏',
+    modeSolo:'单人', modeCoop:'人机共斗',
+    normal:'正常', fast:'快速',
+    score:'得分', best:'最高分', aiScore:'电脑', state:'状态',
+    readyTitle:'准备好了吗？',
+    readyText:'点击开始。手指在棋盘上滑动即可转向，也可用 WASD 或方向键。',
+    readyTextCoop:'你和一个友好的电脑同场吃豆子，看谁抢得多！',
+    start:'开始', restart:'重新开始', pause:'暂停', resume:'继续',
+    hint:'WASD / 方向键转向 · 空格开始与暂停 · 重新开始见设置',
+    resumeHint:'点击中间按键或按空格继续游戏。',
+    padCap:'中间按键暂停 · 棋盘滑动转向',
+    stReady:'待开始', stPlaying:'进行中', stPaused:'已暂停', stOver:'结束',
+    gameOver:'游戏结束', finalScore:'本局得分'
+  }
+};
+
+var COLS = 21, ROWS = 21;
+var canvas = document.getElementById('board');
+var ctx = canvas.getContext('2d');
+var cell = 20;
+
+var mode = 'solo';                 // solo | co-op
+var speed = 'normal';              // normal(正常) | fast(快速)
+var SPEED_TICK = { normal: 240, fast: 165 };
+try { var _sp = localStorage.getItem('snake-speed'); if (_sp === 'normal' || _sp === 'fast') speed = _sp; } catch (e) {}
+var running = false, paused = false, over = false;
+var snakes = [];                   // [玩家蛇, (共斗时)AI蛇]
+var foods = [];
+var timer = null;
+var bestScore = 0;
+try { bestScore = parseInt(localStorage.getItem('snake-best') || '0', 10) || 0; } catch (e) {}
+
+function cssVar(name){
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function resize(){
+  var narrow = window.innerWidth <= 700;
+  // 宽度：受 shell 内容宽限制；高度：手机取 board-wrap 实际弹性高度（整页锁一屏不滚动），桌面按视口预留
+  var maxW = Math.min(document.querySelector('.shell').clientWidth - (narrow ? 26 : 36), 560);
+  var maxH;
+  if (narrow){
+    // 可用高度 = 视口 - shell 上下内边距 - HUD 信息条 - 圆盘区（168+10+4 圆盘 + 提示行约 26）
+    var cs = getComputedStyle(document.querySelector('.shell'));
+    var hud = document.querySelector('.info-bar').offsetHeight + 10;
+    var navH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 56;
+    var pad = 168 + 14 + 30;
+    var avail = window.innerHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - hud - pad - navH;
+    maxH = Math.max(200, avail);
+  } else {
+    maxH = Math.max(240, window.innerHeight - 130);
+  }
+  cell = Math.max(12, Math.floor(Math.min(maxW, maxH) / COLS));
+  canvas.width = cell * COLS;
+  canvas.height = cell * ROWS;
+  canvas.style.width = canvas.width + 'px';
+  canvas.style.height = canvas.height + 'px';
+  draw();
+}
+
+function makeSnake(body, dir, color){
+  return { body: body, dir: dir, next: dir, color: color, alive: true, score: 0, grow: 0 };
+}
+
+function initGame(){
+  snakes = [ makeSnake([{x:4,y:10},{x:3,y:10},{x:2,y:10}], {x:1,y:0}, 'c3') ];
+  if (mode === 'co-op'){
+    snakes.push( makeSnake(
+      [{x:COLS-5,y:ROWS-11},{x:COLS-4,y:ROWS-11},{x:COLS-3,y:ROWS-11}],
+      {x:-1,y:0}, 'c2'));
+  }
+  foods = [];
+  spawnFood();
+  if (mode === 'co-op') spawnFood();
+  over = false; paused = false;
+}
+
+function spawnFood(){
+  var tries = 0;
+  while (tries++ < 400){
+    var p = { x: Math.floor(Math.random()*COLS), y: Math.floor(Math.random()*ROWS) };
+    var occupied = snakes.some(function(s){ return s.body.some(function(b){ return b.x===p.x && b.y===p.y; }); });
+    var dup = foods.some(function(f){ return f.x===p.x && f.y===p.y; });
+    if (!occupied && !dup){ foods.push(p); return; }
+  }
+}
+
+function occupiedBySnake(x, y, except){
+  for (var i=0;i<snakes.length;i++){
+    var s = snakes[i];
+    for (var j=0;j<s.body.length;j++){
+      var b = s.body[j];
+      if (b.x===x && b.y===y){
+        // 允许进入自己即将离开的尾巴
+        if (s === except && j === s.body.length-1 && s.grow<=0) return false;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/* AI：朝最近食物走，避开撞死；带轻微随机防呆走 */
+function aiDir(snake){
+  var head = snake.body[0];
+  var target = null, bestDist = Infinity;
+  foods.forEach(function(f){
+    var d = Math.abs(f.x-head.x) + Math.abs(f.y-head.y);
+    if (d < bestDist){ bestDist = d; target = f; }
+  });
+  var dirs = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}];
+  var candidates = dirs.filter(function(d){
+    if (d.x === -snake.dir.x && d.y === -snake.dir.y) return false;
+    var nx = head.x + d.x, ny = head.y + d.y;
+    if (nx<0||ny<0||nx>=COLS||ny>=ROWS) return false;
+    return !occupiedBySnake(nx, ny, snake);
+  });
+  if (!candidates.length) return snake.dir;
+  if (!target) return candidates[Math.floor(Math.random()*candidates.length)];
+  candidates.sort(function(a,b){
+    var da = Math.abs(head.x+a.x-target.x) + Math.abs(head.y+a.y-target.y);
+    var db = Math.abs(head.x+b.x-target.x) + Math.abs(head.y+b.y-target.y);
+    return (da + Math.random()*0.8) - (db + Math.random()*0.8);
+  });
+  return candidates[0];
+}
+
+function step(){
+  if (!running || paused || over) return;
+
+  if (mode === 'co-op') snakes[1].next = aiDir(snakes[1]);
+
+  var heads = snakes.map(function(s){
+    return { x: s.body[0].x + s.next.x, y: s.body[0].y + s.next.y };
+  });
+
+  var dead = snakes.map(function(){ return false; });
+
+  heads.forEach(function(h, i){
+    if (h.x<0||h.y<0||h.x>=COLS||h.y>=ROWS){ dead[i] = true; return; }
+    if (occupiedBySnake(h.x, h.y, snakes[i])) dead[i] = true;
+  });
+
+  // 双蛇头碰头 / 头撞对方身体
+  if (heads.length === 2){
+    if (heads[0].x===heads[1].x && heads[0].y===heads[1].y){ dead[0]=true; dead[1]=true; }
+    else {
+      if (snakes[1].body.some(function(b){ return b.x===heads[0].x && b.y===heads[0].y; })) dead[0]=true;
+      if (snakes[0].body.some(function(b){ return b.x===heads[1].x && b.y===heads[1].y; })) dead[1]=true;
+    }
+  }
+
+  // 吃食物
+  heads.forEach(function(h, i){
+    if (dead[i]) return;
+    for (var k=0;k<foods.length;k++){
+      if (foods[k].x===h.x && foods[k].y===h.y){
+        snakes[i].grow += 1;
+        snakes[i].score += 1;
+        foods.splice(k,1);
+        spawnFood();
+        break;
+      }
+    }
+  });
+
+  // 移动
+  snakes.forEach(function(s, i){
+    s.dir = s.next;
+    if (dead[i]){ s.alive = false; return; }
+    s.body.unshift({ x: heads[i].x, y: heads[i].y });
+    if (s.grow > 0) s.grow -= 1;
+    else s.body.pop();
+  });
+
+  if (dead[0]){
+    over = true;
+    running = false;
+    clearInterval(timer);
+    if (snakes[0].score > bestScore){
+      bestScore = snakes[0].score;
+      try { localStorage.setItem('snake-best', String(bestScore)); } catch (e) {}
+    }
+    var build = function(){
+      var t = window.GAME_I18N[window.currentLang];
+      var RD=window.RESULT_I18N||{}; var r=RD[window.currentLang]||RD.en||{gameOver:'Game over',score:'Score',you:'You',computer:'Computer',draw:'Draw',youWin:'You win',computerWins:'Computer wins'};
+      var myScore = snakes[0].score;
+      var aiScore = (mode==='co-op' && snakes[1]) ? snakes[1].score : 0;
+      var primary = t.finalScore + ': ' + myScore;
+      var opts = {
+        title:r.gameOver, primary:primary,
+        detail:t.best + ': ' + bestScore, restart:t.restart
+      };
+      if (mode==='co-op'){
+        opts.scores=[{label:r.you,value:myScore,scoreLabel:r.score},{label:r.computer,value:aiScore,scoreLabel:r.score}];
+        opts.final = myScore>aiScore ? r.youWin : (myScore<aiScore ? r.computerWins : r.draw);
+      }
+      opts.render = build;
+      return opts;
+    };
+    var result = build();
+    if(window.showResultScreen) window.showResultScreen(result);
+    else showOverlay(window.GAME_I18N[window.currentLang].gameOver, result.primary);
+  }
+
+  updateHud();
+  draw();
+}
+
+function updateHud(){
+  var t = window.GAME_I18N[window.currentLang];
+  var me = snakes[0];
+  document.getElementById('score1').textContent = me ? me.score : 0;
+  document.getElementById('bestScore').textContent = bestScore;
+  if (mode === 'co-op' && snakes[1]) document.getElementById('scoreAi').textContent = snakes[1].score;
+  document.getElementById('modeText').textContent = mode === 'co-op' ? t.modeCoop : t.modeSolo;
+  document.getElementById('speedText').textContent = t[speed];
+  var st = document.getElementById('statusText');
+  st.textContent = over ? t.stOver : (paused ? t.stPaused : (running ? t.stPlaying : t.stReady));
+  syncPauseIcons();
+}
+
+function syncPauseIcons(){
+  var cb = document.getElementById('centerBtn');
+  cb.classList.toggle('paused', paused || !running);   // 未开始/暂停时显示 ▶
+}
+
+function draw(){
+  var w = canvas.width, h = canvas.height;
+  ctx.clearRect(0,0,w,h);
+
+  // 棋盘背景
+  ctx.fillStyle = cssVar('--canvas');
+  ctx.fillRect(0,0,w,h);
+
+  // 网格
+  ctx.strokeStyle = document.documentElement.classList.contains('light') ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.045)';
+  ctx.lineWidth = 1;
+  for (var i=1;i<COLS;i++){
+    ctx.beginPath(); ctx.moveTo(i*cell+.5,0); ctx.lineTo(i*cell+.5,h); ctx.stroke();
+  }
+  for (var j=1;j<ROWS;j++){
+    ctx.beginPath(); ctx.moveTo(0,j*cell+.5); ctx.lineTo(w,j*cell+.5); ctx.stroke();
+  }
+
+  // 食物（发光圆点）
+  foods.forEach(function(f){
+    var cx = f.x*cell + cell/2, cy = f.y*cell + cell/2;
+    var r = cell*0.3;
+    var g = ctx.createRadialGradient(cx,cy,1,cx,cy,r*2.2);
+    var gold = cssVar('--c1');
+    g.addColorStop(0, gold);
+    g.addColorStop(.5, gold);
+    g.addColorStop(1, 'rgba(212,175,55,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx,cy,r*2.2,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = gold;
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.arc(cx-r*0.3, cy-r*0.3, r*0.22, 0, Math.PI*2); ctx.fill();
+  });
+
+  // 蛇身
+  snakes.forEach(function(s){
+    var base = cssVar('--' + s.color);
+    s.body.forEach(function(b, idx){
+      var pad = idx === 0 ? 1.5 : 2.5;
+      var x = b.x*cell + pad, y = b.y*cell + pad, sz = cell - pad*2;
+      var alpha = idx === 0 ? 1 : Math.max(0.32, 1 - idx*0.028);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = base;
+      roundRect(ctx, x, y, sz, sz, idx===0 ? sz*0.32 : sz*0.24);
+      ctx.fill();
+      if (idx === 0){
+        ctx.globalAlpha = 1;
+        // 眼睛
+        var d = s.dir;
+        var ex1 = x + sz*0.32, ey1 = y + sz*0.34;
+        var ex2 = x + sz*0.68, ey2 = y + sz*0.34;
+        if (d.x === 0){ ex1 = x + sz*0.3; ey1 = y + sz*0.34; ex2 = x + sz*0.7; ey2 = y + sz*0.34; }
+        if (d.y !== 0){ ex1 = x + sz*0.32; ey1 = y + sz*0.36; ex2 = x + sz*0.68; ey2 = y + sz*0.36; }
+        ctx.fillStyle = '#0b0b0b';
+        ctx.beginPath(); ctx.arc(ex1, ey1, sz*0.1, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(ex2, ey2, sz*0.1, 0, Math.PI*2); ctx.fill();
+      }
+    });
+  });
+  ctx.globalAlpha = 1;
+}
+
+function roundRect(c, x, y, w, h, r){
+  c.beginPath();
+  c.moveTo(x+r,y);
+  c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r);
+  c.arcTo(x,y,x+w,y,r);
+  c.closePath();
+}
+
+/* ---------- 控制 ---------- */
+function setDir(dx, dy){
+  var s = snakes[0];
+  if (!s || !s.alive) return;
+  // 待开局状态下（如设置弹窗暂停后），任意有效转向即静默恢复
+  if (!running && !over){
+    if (s.dir.x === -dx && s.dir.y === -dy) return;   // 反向无效，不触发恢复
+    start();
+  }
+  if (s.dir.x === -dx && s.dir.y === -dy) return;
+  if (s.dir.x === dx && s.dir.y === dy) return;
+  s.next = { x: dx, y: dy };
+}
+
+document.addEventListener('keydown', function(e){
+  var k = e.key.toLowerCase();
+  if (k === 'escape'){ closeSettings(); syncSettingsBtn(); return; }
+  var map = {
+    w:[0,-1], s:[0,1], a:[-1,0], d:[1,0],
+    arrowup:[0,-1], arrowdown:[0,1], arrowleft:[-1,0], arrowright:[1,0]
+  };
+  if (k === ' '){
+    e.preventDefault();
+    if (!running && !over){ start(); return; }   // 待开局/暂停后空格均直接开始
+    else togglePause();
+    return;
+  }
+  if (!map[k]) return;
+  e.preventDefault();
+  setDir(map[k][0], map[k][1]);
+});
+
+/* 遥控器圆盘：点按 + 按住沿圆环顺/逆时针划动连续换向（角度扇区判定，不依赖命中测试） */
+var DIRMAP = { up:[0,-1], down:[0,1], left:[-1,0], right:[1,0] };
+var pad = document.getElementById('dpadPad');
+var glow = document.getElementById('dpadGlow');
+var padActive = false;
+/* 单颗光晕：极坐标吸附——只跟随手指的方位角，半径恒为环形带中线 rMid，
+   沿环滑动时丝滑转圈、不跳半径；rMid ± visR（光斑整体）严格落在
+   [中心键边缘 0.29W, 圆盘边 0.475W] 的环形带内，绝不出内外边框 */
+var glowAng = 0, glowAngTarget = 0, glowRaf = null, glowInited = false;
+/* 环形带几何：中心键半径固定 31px，盘边取 W/2-1（描边内侧）；
+   中线对齐箭头图标圈（svg 偏移后中心距圆心约 0.25W+18.7·s），光斑整体必须完整落在
+   [keyR, edge] 带内。CSS 光晕 46px+blur2 是按 168px 基准设计的，更小圆盘时
+   用 transform scale(s) 等比缩小（中心键同步缩放保持几何相似），visR 按同比例核算 */
+var DPAD_BASE = 168; // .dpad-pad 基准宽度
+/* 从 CSS 读取光晕真实尺寸与模糊扩散，避免 JS/CSS 两处参数不同步 */
+var GLOW_CSS = (function(){
+  var cs = getComputedStyle(glow);
+  return { half: parseFloat(cs.width)/2, blur: parseFloat(cs.filter.replace(/[^0-9.]/g,'')) || 0 };
+})();
+function ringGeom(W){
+  var s = Math.min(1, W / DPAD_BASE); // 渲染缩放比（上限 1，不放大）
+  var keyR = 31, edge = W/2 - 1; // 中心键 CSS 固定 62px，不随 W 缩放
+  // 真实渲染扩散 = (CSS半径+blur)·s，visR 钳制必须覆盖它才能约束光斑整体不出带
+  var spread = (GLOW_CSS.half + GLOW_CSS.blur) * s;
+  var band = (edge - keyR)/2 - 1; // 带心到边界的最大允许半宽（留 1px 余量）
+  var visR = Math.min(spread, band);
+  // 箭头图标真实中心半径：区域中心在 0.25W，svg 再向外偏移 104%×18px（固定 px，不随 W 缩放）
+  var arrowR = W*0.25 + 18.7;
+  // 中线先取箭头圈；若光斑会压键/出边则向带心回退。回退用 max/min 夹逼到合法区间，
+  // 且必须按"真实扩散 spread"判定——小圆盘上 CSS 光晕经 scale(s) 后仍比 visR 大，
+  // 只按 visR 夹逼会让钳制值虚高、真机出界
+  var lo = keyR + spread, hi = edge - spread;
+  if (lo > hi){ lo = hi = (keyR + edge)/2; visR = band; }
+  var rMid = Math.min(hi, Math.max(lo, arrowR));
+  // 带宽不足以容纳光斑时（极小圆盘），把光斑物理尺寸进一步缩到恰好贴合带内
+  var fit = (lo === hi) ? band / spread : 1;
+  return { rMid: rMid, visR: visR, s: s, fit: fit };
+}
+function setGlowAngle(a){
+  var rect = pad.getBoundingClientRect();
+  var g = ringGeom(rect.width);
+  var px = rect.width/2 + Math.cos(a)*g.rMid;
+  var py = rect.height/2 + Math.sin(a)*g.rMid;
+  // 小圆盘时把 CSS 固定尺寸的光晕等比缩小；带宽仍不足时（fit<1）进一步缩到贴合带内
+  var k = g.s * g.fit;
+  var sc = k < 1 ? ' scale(' + k.toFixed(3) + ')' : '';
+  glow.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px)' + sc;
+}
+/* 任意点 -> 取方位角（圆心处给默认右向防除零） */
+function angleToRing(x, y, W){
+  var dx = x - W/2, dy = y - W/2;
+  if (Math.sqrt(dx*dx + dy*dy) < 0.5) return 0;
+  return Math.atan2(dy, dx);
+}
+function moveGlow(cx, cy){
+  var rect = pad.getBoundingClientRect();
+  var a = angleToRing(cx - rect.left, cy - rect.top, rect.width);
+  if (!glowInited){
+    // 第一落点：先立即定位到手指方位角（不经过 rAF），再淡入——
+    // 若先加 on 再等下一帧才摆位置，光晕会在旧位置/默认位置闪现后"乱跳"
+    glowAng = a; glowAngTarget = a; glowInited = true;
+    setGlowAngle(a);
+    void glow.offsetWidth; // 强制重排，确保 opacity 过渡从当前位置开始触发
+    glow.classList.add('on');
+    return;
+  }
+  // 最短弧目标：把新角度折算到与当前角度相差 ≤180°，避免跨 ±π 时绕远路
+  var d = a - glowAngTarget;
+  while (d > Math.PI) d -= Math.PI*2;
+  while (d < -Math.PI) d += Math.PI*2;
+  glowAngTarget += d;
+  glow.classList.add('on');
+  if (glowRaf === null) glowRaf = requestAnimationFrame(glowStep);
+}
+function glowStep(){
+  glowRaf = null;
+  var k = 0.35; // 缓动系数：越大越紧跟手指
+  glowAng += (glowAngTarget - glowAng) * k;
+  setGlowAngle(glowAng);
+  if (Math.abs(glowAngTarget - glowAng) > 0.004){
+    glowRaf = requestAnimationFrame(glowStep);
+  } else {
+    glowAng = glowAngTarget;
+    setGlowAngle(glowAng);
+  }
+}
+function hideGlow(){
+  glow.classList.remove('on');
+  glowInited = false;
+  if (glowRaf !== null){ cancelAnimationFrame(glowRaf); glowRaf = null; }
+}
+function dirFromAngle(dx, dy){
+  // 以圆盘中心为原点，把 360° 切成四个扇区；靠近中心则忽略
+  var dist = Math.sqrt(dx*dx + dy*dy);
+  var rect = pad.getBoundingClientRect();
+  if (dist < rect.width * 0.16) return null;
+  var deg = Math.atan2(dy, dx) * 180 / Math.PI; // -180(左) 0(右) 90(下) -90(上)
+  if (deg >= -135 && deg < -45) return 'up';
+  if (deg >= -45 && deg < 45) return 'right';
+  if (deg >= 45 && deg < 135) return 'down';
+  return 'left';
+}
+/* 转向与视觉高亮拆开：steerDir 只转向，highlightDir 只管图标高亮（先清后设，
+   保证任何时刻四个方向图标里最多只有一个亮）。pressDir 用于单指/点击，两者同更；
+   手指在圆盘内或外都走同一套视觉反馈，光晕与图标始终跟随手指方位。 */
+function steerDir(dir){
+  if (!dir) return;
+  var m = DIRMAP[dir];
+  setDir(m[0], m[1]);
+}
+function highlightDir(dir){
+  if (!dir) return;
+  document.querySelectorAll('.dpad-zone.on').forEach(function(z){ z.classList.remove('on'); });
+  var zone = document.querySelector('.dpad-zone[data-dir="' + dir + '"]');
+  if (zone) zone.classList.add('on');
+}
+function pressDir(dir){
+  steerDir(dir);
+  highlightDir(dir);
+}
+function pressPadPoint(x, y){
+  var rect = pad.getBoundingClientRect();
+  moveGlow(x, y);
+  pressDir(dirFromAngle(x - (rect.left + rect.width/2), y - (rect.top + rect.height/2)));
+}
+/* 多指检测：只统计真正落在圆盘内的触点，避免棋盘上的手指被误算进来。
+   两根及以上时熄灭光晕与方向图标、压制 :active，并且不改变方向。 */
+function padTouchesInRing(e){
+  var rect = pad.getBoundingClientRect();
+  var cx = rect.left + rect.width/2, cy = rect.top + rect.height/2;
+  var r = rect.width/2 * 1.05; // 略放宽到描边外沿，避免边缘触点漏判
+  var hits = [];
+  for (var i=0;i<e.touches.length;i++){
+    var t = e.touches[i];
+    var dx = t.clientX-cx, dy = t.clientY-cy;
+    if (dx*dx+dy*dy <= r*r) hits.push(t);
+  }
+  return hits;
+}
+function clearPadVisual(){
+  hideGlow();
+  document.querySelectorAll('.dpad-zone.on').forEach(function(z){ z.classList.remove('on'); });
+}
+function multiTouchPad(){
+  padActive = false;
+  pad.classList.add('multitouch'); // CSS 压制 :active 高亮与光晕
+  clearPadVisual();
+}
+pad.addEventListener('touchstart', function(e){
+  var hits = padTouchesInRing(e);
+  if (hits.length >= 2){ multiTouchPad(); e.preventDefault(); return; }
+  if (e.target.closest('#centerBtn')) return;
+  // 盘内没有触点且全局多于一根手指时视为多指误触；否则按盘内那根手指响应
+  if (hits.length === 0 && e.touches.length > 1) return;
+  padActive = true;
+  e.preventDefault();
+  // 单指按下即点亮光晕与方向图标，盘内盘外一视同仁
+  var t = hits.length ? hits[0] : e.touches[0];
+  pressPadPoint(t.clientX, t.clientY);
+}, { passive: false });
+pad.addEventListener('touchmove', function(e){
+  var hits = padTouchesInRing(e);
+  if (hits.length >= 2){ multiTouchPad(); e.preventDefault(); return; }
+  if (!padActive) return;
+  if (hits.length === 0 && e.touches.length > 1) return;
+  e.preventDefault();
+  // 光晕始终跟随手指方位角在环上移动，方向图标同步只亮对应那一个。
+  // 优先取盘内触点；手指滑出圆盘后取全局触点，视觉照常更新、不冻结。
+  var t = hits.length ? hits[0] : e.touches[0];
+  if (t) pressPadPoint(t.clientX, t.clientY);
+}, { passive: false });
+function onPadTouchEnd(e){
+  var hits = padTouchesInRing(e);
+  if (hits.length >= 2){ multiTouchPad(); return; }
+  pad.classList.remove('multitouch');
+  if (e.touches.length === 1){
+    // 松开一根后若还剩一指（盘内或盘外）：恢复单指响应与视觉高亮
+    padActive = true;
+    var t = hits.length ? hits[0] : e.touches[0];
+    pressPadPoint(t.clientX, t.clientY);
+  } else {
+    padActive = false;
+    clearPadVisual();
+  }
+}
+pad.addEventListener('touchend', onPadTouchEnd);
+pad.addEventListener('touchcancel', onPadTouchEnd);
+document.querySelectorAll('.dpad-zone').forEach(function(z){
+  z.addEventListener('click', function(){
+    if (!z.dataset.dir) return;
+    var zr = z.getBoundingClientRect();
+    // 把箭头位置沿"圆盘中心→箭头"方向外推，使桌面点击闪现的光晕与手指吸附位置一致（更靠外圈）
+    var pr = pad.getBoundingClientRect();
+    var zx = zr.left + zr.width/2 - (pr.left + pr.width/2);
+    var zy = zr.top + zr.height/2 - (pr.top + pr.height/2);
+    var zl = Math.sqrt(zx*zx + zy*zy) || 1;
+    var push = pr.width * 0.42 / zl;
+    moveGlow(pr.left + pr.width/2 + zx*push, pr.top + pr.height/2 + zy*push);
+    pressDir(z.dataset.dir);
+    setTimeout(hideGlow, 350);
+  });
+});
+
+/* 中心键：暂停 / 继续（未开始时开始游戏） */
+document.getElementById('centerBtn').addEventListener('click', function(){
+  if (!running && !over){ start(); return; }
+  togglePause();
+});
+
+/* 触摸：在棋盘上滑动改变方向（手机主要操作方式） */
+var touchStart = null;
+var boardWrap = document.querySelector('.board-wrap');
+boardWrap.addEventListener('touchstart', function(e){
+  if (e.touches.length !== 1) return;
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+boardWrap.addEventListener('touchmove', function(e){
+  if (!touchStart) return;
+  e.preventDefault();
+  var dx = e.touches[0].clientX - touchStart.x;
+  var dy = e.touches[0].clientY - touchStart.y;
+  var THRESH = 24;
+  if (Math.abs(dx) < THRESH && Math.abs(dy) < THRESH) return;
+  if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+  else setDir(0, dy > 0 ? 1 : -1);
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: false });
+boardWrap.addEventListener('touchend', function(){ touchStart = null; });
+
+/* 桌面端鼠标拖拽同样可以转向 */
+var mouseStart = null;
+boardWrap.addEventListener('mousedown', function(e){
+  if (e.button !== 0) return;
+  mouseStart = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('mousemove', function(e){
+  if (!mouseStart) return;
+  var dx = e.clientX - mouseStart.x;
+  var dy = e.clientY - mouseStart.y;
+  var THRESH = 24;
+  if (Math.abs(dx) < THRESH && Math.abs(dy) < THRESH) return;
+  if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+  else setDir(0, dy > 0 ? 1 : -1);
+  mouseStart = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('mouseup', function(){ mouseStart = null; });
+
+/* ---------- 设置弹窗 ---------- */
+var settingsPaused = false;   // 记录“因打开设置而暂停”，关窗后保持暂停待用户继续
+var _modalTimer=null;
+/* 顶栏齿轮按钮：弹窗开→关、关→开 切换 */
+function toggleSettings(){
+  var m=document.getElementById('settingsModal');
+  if(m.hidden){ openSettings(); } else { closeSettings(); }
+  syncSettingsBtn();
+}
+/* 齿轮高亮与弹窗状态同步（遮罩/✕/Esc 关闭时也要取消高亮） */
+function syncSettingsBtn(){
+  var b=document.getElementById('settingsBtn');
+  var m=document.getElementById('settingsModal');
+  var isOpen=!m.hidden && !m.classList.contains('closing');
+  if(b) b.classList.toggle('active', isOpen);
+}
+function openSettings(){
+  syncSettingsUI();
+  var m = document.getElementById('settingsModal');
+  if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+  m.classList.remove('closing');
+  if(!(m.hidden || !m.classList.contains('open'))){ /* 已完全打开，跳过 */ }
+  else {
+    m.hidden=false;
+    void m.offsetWidth;            // 强制重排，确保初始态生效、入场过渡不被跳过
+    requestAnimationFrame(function(){ m.classList.add('open'); });
+  }
+  if (running && !paused){ togglePause(); settingsPaused = true; }
+}
+function closeSettings(){
+  var m=document.getElementById('settingsModal');
+  var after=function(){
+    if (running && paused){
+      var t = window.GAME_I18N[window.currentLang];
+      showOverlay(t.stPaused, t.resumeHint);
+      document.getElementById('ovBtn').textContent = t.resume;
+    }
+  };
+  if(m.hidden || m.classList.contains('closing')) return;
+  m.classList.remove('open');
+  m.classList.add('closing');
+  syncSettingsBtn();
+  var done=function(){
+    if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+    m.classList.remove('closing'); m.hidden=true;
+    after();
+  };
+  m.addEventListener('transitionend', function h(ev){
+    if(ev.target!==m) return;
+    m.removeEventListener('transitionend', h); done();
+  });
+  _modalTimer=setTimeout(done, 300);   // 兜底：过渡事件缺失也能收起
+}
+document.getElementById('settingsModal').addEventListener('click', function(e){
+  if (e.target === this){ closeSettings(); syncSettingsBtn(); }
+});
+
+function syncSettingsUI(){
+  var t = window.GAME_I18N[window.currentLang];
+  document.querySelectorAll('[data-mode]').forEach(function(b){
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+  document.querySelectorAll('[data-speed]').forEach(function(b){
+    b.classList.toggle('active', b.dataset.speed === speed);
+  });
+  document.querySelectorAll('.coop-only').forEach(function(el){ el.hidden = mode !== 'co-op'; });
+  if (!over && !running && !paused){
+    document.getElementById('ovText').textContent = mode === 'co-op' ? t.readyTextCoop : t.readyText;
+  }
+}
+
+document.querySelectorAll('[data-mode]').forEach(function(b){
+  b.addEventListener('click', function(){
+    if (mode === b.dataset.mode) return;
+    mode = b.dataset.mode;
+    resetToReady();   // 切换单人/人机共战：整局重置并立即开局
+  });
+});
+
+/* 模式切换后重置：整局重开并立即开始行进（无待开局状态） */
+function resetToReady(){
+  settingsPaused = false;
+  start();
+}
+
+document.querySelectorAll('[data-speed]').forEach(function(b){
+  b.addEventListener('click', function(){
+    speed = b.dataset.speed;
+    try { localStorage.setItem('snake-speed', speed); } catch (e) {}
+    syncSettingsUI();
+    if (running) { clearInterval(timer); timer = setInterval(step, SPEED_TICK[speed]); }
+    updateHud();
+  });
+});
+
+/* ---------- 流程 ---------- */
+function showOverlay(title, text){
+  var ov = document.getElementById('overlay');
+  document.getElementById('ovTitle').textContent = title;
+  document.getElementById('ovText').textContent = text;
+  document.getElementById('ovBtn').textContent = window.GAME_I18N[window.currentLang].restart;
+  ov.hidden = false; ov.style.display = 'flex';
+}
+function hideOverlay(){
+  if(window.clearGameResultUI) window.clearGameResultUI();
+  var ov = document.getElementById('overlay');
+  ov.hidden = true;
+  ov.style.display = 'none';
+}
+
+function start(){
+  initGame();
+  hideOverlay();
+  running = true; paused = false;
+  clearInterval(timer);
+  timer = setInterval(step, SPEED_TICK[speed]);
+  syncSettingsUI();
+  updateHud();
+  draw();
+}
+
+function togglePause(){
+  if (over || !running) return;
+  paused = !paused;
+  if (!paused) hideOverlay();   // 继续游戏时收起暂停遮罩
+  updateHud();
+}
+
+document.getElementById('ovBtn').addEventListener('click', function(){
+  if (running && paused){ togglePause(); hideOverlay(); }
+  else start();
+});
+document.getElementById('restartBtnSet').addEventListener('click', function(){
+  closeSettings(); syncSettingsBtn();
+  start();
+});
+
+window.onLangChange = function(){ syncSettingsUI(); updateHud(); draw(); };
+window.onThemeChange = function(){ draw(); };
+
+initGame();   // 先备好棋盘；HUD/文案依赖 arcade.js 的 currentLang，须等 DOMContentLoaded
+resize();
+window.addEventListener('resize', resize);
+// 手机地址栏收起/展开会触发视口高度变化，重新计算棋盘大小
+if (window.visualViewport){ window.visualViewport.addEventListener('resize', resize); }
+// arcade.js 在其后才加载，currentLang 初始化完成前不能刷 HUD
+window.addEventListener('DOMContentLoaded', function(){
+  syncSettingsUI(); updateHud();   // 静默同步文案；蛇原地待命不计时，首次操作即从起点出发（防空闲直行撞墙）
+  if (/[?&]open=settings/.test(location.search)) openSettings();
+  syncSettingsBtn();
+});
+
+/* 首次真实交互（键盘/触摸/鼠标）即静默开局 */
+var bootStarted = false;
+function bootStart(){
+  if (bootStarted || running) return;
+  bootStarted = true;
+  start();
+}
+document.addEventListener('keydown', bootStart, { capture: true });
+boardWrap.addEventListener('touchstart', bootStart, { passive: true, capture: true });
+boardWrap.addEventListener('mousedown', bootStart, { capture: true });
+pad.addEventListener('touchstart', bootStart, { passive: true, capture: true });
+
+/* 进入页面蛇就在移动（用户明确要求，无需任何操作）：DOMContentLoaded 后直接
+   静默开局，蛇立即从起点出发。⚠️ 必须让直行方向对着棋盘内侧——起点在 (行4,列10)，
+   若沿用默认向右只能走 9 步就撞右墙（约 1.7 秒即 Game Over，用户观感"一进去就死"）；
+   改为向下可安全走 ROWS-5 ≈ 13 步，给足反应时间。start() 内部 initGame 会重置方向，
+   故必须在开局之后再改。
+   ⚠️ 终局铁律：死亡后 Game Over 界面永久停留，只有点 Restart 才重开——
+   严禁加"死亡自动复活"看门狗（曾因此出现"越过 Game Over 又跑一遍"）。
+   预览 iframe 后台标签定时器被节流、回前台集中补跑会造成蛇瞬移连环 step
+   撞墙，对策是 deferTimers()：切回可见时先摘走计时器吞掉积压 tick 再挂回 */
+window.addEventListener('DOMContentLoaded', function(){
+  if (!running && !over){
+    bootStart();
+    var s0 = snakes[0];
+    if (s0 && s0.alive){ s0.dir = {x:0,y:1}; s0.next = {x:0,y:1}; }
+  }
+});
+function deferTimers(){
+  // 从隐藏标签页切回可见时，浏览器会把积压的 setInterval 回调一次性补跑；
+  // 先摘走计时器，一拍之后再挂回，让这一批过期 tick 作废，蛇不会瞬移撞墙
+  if (timer){ clearInterval(timer); timer = null; }
+  setTimeout(function(){
+    if (running && !paused && !over){ timer = setInterval(step, SPEED_TICK[speed]); }
+  }, 250);
+}
+document.addEventListener('visibilitychange', function(){
+  if (!document.hidden) deferTimers();
+});
+window.addEventListener('focus', deferTimers);
+</script>
+<script src="arcade.js?v=20261212a"></script>
+</body>
+</html>

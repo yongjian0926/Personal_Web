@@ -1,0 +1,402 @@
+/* ============================================================
+   街机游戏页共享样式 arcade.css
+   统一顶部栏、模式切换、按钮、面板与深/浅色主题
+   ============================================================ */
+
+:root{
+  --nav-h: 56px;
+  --bg: #0b0b0b;
+  --bg-raise: #121214;
+  --canvas: #16161a;
+  --key: #1b1b1f;
+  --key-hover: #25252c;
+  --border: #2a2a30;
+  --border-strong: #3d3d47;
+  --text: #f4f4f6;
+  --text-dim: #a2a2ac;
+  --text-faint: #6e6e7a;
+  --accent: #d4af37;
+  --accent-ink: #141008;
+  --c1: #d4af37;
+  --c2: #ff6b6b;
+  --c3: #4dabf7;
+  --c4: #51cf66;
+  --c5: #cc5de8;
+  --c6: #ffa94d;
+  --c7: #22d3ee;
+  --shadow: 0 12px 32px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+
+html.light{
+  --bg: #f7f6f3;
+  --bg-raise: #ffffff;
+  --canvas: #ffffff;
+  --key: #f1efe9;
+  --key-hover: #e7e3d9;
+  --border: #e2ded4;
+  --border-strong: #c9c4b6;
+  --text: #1e1d1a;
+  --text-dim: #6b675e;
+  --text-faint: #949088;
+  --accent: #b8860b;
+  --accent-ink: #ffffff;
+  --c1: #b8860b;
+  --c2: #e03131;
+  --c3: #1c7ed6;
+  --c4: #2f9e44;
+  --c5: #9c36b5;
+  --c6: #e8590c;
+  --c7: #0c8599;
+  --shadow: 0 12px 26px rgba(30,29,26,.14);
+  color-scheme: light;
+}
+
+*{ margin:0; padding:0; box-sizing:border-box; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+[hidden]{ display:none !important; }
+/* 结算/开局浮层：只要 hidden 被移除就强制显示。
+   避免移动端浏览器缓存旧版 HTML 的内联 display:none 时，终局结算层被压住不出现。 */
+.overlay:not([hidden]){ display:flex !important; }
+
+/* ---------- 统一终局结果页 ----------
+   全屏不透明覆盖，但顶栏整行保持原样常驻：
+   Arcade 返回键 + 游戏标题 + 主题/设置/语言按钮始终可见、可点。
+   顶栏 z-index(400) 高于结果页浮层(390)，天然浮在上方，无需额外抬升。
+   所有游戏沿用五子棋的居中金色标题 + 渐变重开按钮风格。 */
+body.result-open{ overflow:hidden; }
+body.result-open .toast{ display:none !important; }
+/* 结果页期间设置弹窗需盖过结果页(390)与顶栏(400)，否则点齿轮看不到弹窗 */
+body.result-open .modal-mask{ z-index:500 !important; }
+
+.overlay.game-result{
+  position:fixed !important; inset:0 !important; z-index:390;
+  width:100vw !important; height:100vh !important; height:100dvh !important;
+  border:0 !important; border-radius:0 !important;
+  padding:calc(var(--nav-h) + env(safe-area-inset-top, 0px) + 24px) 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  background:var(--bg) !important; color:var(--text) !important;
+  backdrop-filter:none !important;
+  opacity:1; visibility:visible !important; pointer-events:auto !important;
+  flex-direction:column; align-items:center; justify-content:center;
+  gap:14px; overflow-y:auto; -webkit-overflow-scrolling:touch;
+}
+html.light .overlay.game-result{ background:var(--bg) !important; color:var(--text) !important; }
+/* 结果页内容的落定态：用更高优先级压住旧版（跳一跳）浮层的
+   opacity:0 / translateY / transition 及内联交错 delay（后者由 clearGameResultUI 清空）。
+   这里不写 !important，好让下面的入场动画能覆盖 opacity 与 transform。 */
+.overlay.game-result > *{
+  opacity:1; transform:none; transition:none; animation:none;
+}
+
+/* ---------- 结果页入场过渡 ----------
+   从游戏画面平滑切到结算页：遮罩轻微缩放淡入，
+   标题 → 胜负 → 棋盘图/得分 → 最终结果 → 按钮 依次上浮出现。 */
+@keyframes resultMaskIn{
+  from{ opacity:0; transform:scale(1.02); }
+  to{ opacity:1; transform:scale(1); }
+}
+@keyframes resultItemIn{
+  from{ opacity:0; transform:translateY(18px); }
+  to{ opacity:1; transform:translateY(0); }
+}
+@keyframes resultPopIn{
+  from{ opacity:0; transform:translateY(14px) scale(.94); }
+  to{ opacity:1; transform:translateY(0) scale(1); }
+}
+.overlay.game-result.result-enter{
+  animation:resultMaskIn .34s cubic-bezier(.22,.9,.3,1) both;
+}
+.overlay.game-result.result-enter > *{
+  animation:resultItemIn .44s cubic-bezier(.16,1,.3,1) both;
+}
+.overlay.game-result.result-enter > .result-visual,
+.overlay.game-result.result-enter > .result-scores{
+  animation-name:resultPopIn;
+}
+.overlay.game-result.result-enter > :nth-child(1){ animation-delay:.06s; }
+.overlay.game-result.result-enter > :nth-child(2){ animation-delay:.12s; }
+.overlay.game-result.result-enter > :nth-child(3){ animation-delay:.18s; }
+.overlay.game-result.result-enter > :nth-child(4){ animation-delay:.24s; }
+.overlay.game-result.result-enter > :nth-child(5){ animation-delay:.30s; }
+.overlay.game-result.result-enter > :nth-child(6){ animation-delay:.36s; }
+.overlay.game-result.result-enter > :nth-child(n+7){ animation-delay:.40s; }
+/* 顶栏整行在结果页期间保持常驻，不参与淡出：游戏标题与右侧按钮
+   和 Arcade 返回键一起始终可见、可点，与游戏进行中完全一致。 */
+@media (prefers-reduced-motion: reduce){
+  .overlay.game-result.result-enter,
+  .overlay.game-result.result-enter > *{ animation-duration:.01s !important; animation-delay:0s !important; }
+}
+.overlay.game-result h3{
+  margin:0; font-size:1.4rem; letter-spacing:2px; color:var(--c1);
+}
+.overlay.game-result p{
+  max-width:420px; font-size:.85rem; letter-spacing:.6px; line-height:1.7;
+  color:var(--text); opacity:.85;
+}
+.overlay.game-result .btn-primary{
+  min-width:148px; padding:11px 28px; font-size:.88rem; letter-spacing:1px;
+  background:linear-gradient(135deg, var(--c1), var(--c6));
+  border-color:transparent; color:#17130a; font-weight:700;
+}
+/* 终局棋盘快照（五子棋）：整张实时棋盘最后一帧，替换得分卡片 */
+.result-visual{
+  display:flex; flex-direction:column; align-items:center; gap:9px;
+  width:min(420px, 100%); margin:6px 0 2px;
+}
+.result-visual .final-board-figure{
+  display:flex; flex-direction:column; align-items:center; gap:9px; margin:0;
+}
+.result-visual img{
+  display:block; width:auto; height:auto;
+  max-width:min(300px, 68vw); max-height:min(300px, 40vh);
+  object-fit:contain; border-radius:12px;
+  border:1px solid var(--border-strong);
+  box-shadow:0 14px 34px rgba(0,0,0,.38), 0 0 0 4px rgba(212,175,55,.07);
+}
+.result-visual figcaption{
+  font-size:.66rem; letter-spacing:1.5px; text-transform:uppercase;
+  color:var(--text-faint);
+}
+.result-scores{
+  display:flex; justify-content:center; flex-wrap:wrap; gap:12px;
+  width:min(420px, 100%); margin:4px 0 2px;
+}
+.result-score{
+  flex:1 1 120px; min-width:110px; max-width:190px;
+  display:flex; flex-direction:column; align-items:center; gap:3px;
+  padding:12px 16px; border:1px solid var(--border); border-radius:14px;
+  background:var(--bg-raise); box-shadow:var(--shadow);
+}
+.result-score span{ font-size:.68rem; letter-spacing:1.2px; text-transform:uppercase; color:var(--text-faint); }
+.result-score strong{ font-size:1.7rem; line-height:1.2; color:var(--c1); font-variant-numeric:tabular-nums; }
+.result-score small{ font-size:.62rem; letter-spacing:1px; color:var(--text-dim); }
+.overlay.game-result .result-final{
+  margin:2px 0 0; font-size:.92rem !important; font-weight:700;
+  color:var(--c1) !important; opacity:1 !important; letter-spacing:1px !important;
+}
+.overlay.game-result .result-detail{
+  margin:0; font-size:.78rem !important; color:var(--text-dim) !important; opacity:1 !important;
+}
+@media (max-width:480px){
+  .overlay.game-result{ padding-left:16px; padding-right:16px; }
+  .result-scores{ gap:8px; }
+  .result-score{ min-width:0; padding:10px 8px; }
+  .result-score strong{ font-size:1.5rem; }
+}
+
+body{
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", Arial, sans-serif;
+  min-height: 100vh;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* ---------- 顶部栏 ---------- */
+.top-nav{
+  position: fixed; top:0; left:0; right:0; height: var(--nav-h);
+  display:flex; align-items:center; gap:10px;
+  padding: 0 clamp(10px, 3%, 24px);
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--bg-raise);
+  border-bottom: 1px solid var(--border);
+  z-index: 400; /* 必须高于各游戏页 .overlay(300)：结算浮层从顶栏下沿起，但顶栏仍需可点 */
+}
+.top-nav{ height: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); }
+
+.back-btn{
+  display:inline-flex; align-items:center; gap:7px;
+  padding: 8px 14px 8px 10px; min-height: 36px;
+  border:1px solid var(--border-strong); border-radius:10px;
+  background: var(--key); color: var(--text-dim); text-decoration:none;
+  font-size:.85rem; letter-spacing:1px; white-space:nowrap;
+  transition: .2s;
+}
+.back-btn:hover{ border-color: var(--accent); color: var(--accent); background: var(--key-hover); }
+.back-btn:active{ transform: scale(.97); }
+.back-btn svg{ width:16px; height:16px; stroke: currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+.game-title{
+  font-size: .98rem; font-weight: 700; letter-spacing: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text);
+}
+.game-title .accent{ color: var(--accent); }
+
+.nav-actions{ margin-left:auto; display:flex; align-items:center; gap:8px; }
+.icon-btn{
+  height:36px; min-width:36px; padding:0 10px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border:1px solid var(--border-strong); border-radius:10px;
+  background: var(--key); color: var(--text-dim);
+  cursor:pointer; font-size:.9rem; letter-spacing:.5px; transition:.2s;
+}
+.icon-btn:hover{ color: var(--accent); border-color: var(--accent); }
+.icon-btn:active{ transform: scale(.95); }
+/* 设置弹窗打开时齿轮按钮保持高亮，提示可再次点击关闭 */
+.icon-btn.active{ color: var(--accent); border-color: var(--accent); }
+.icon-btn svg{ width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; display:block; }
+/* 触屏设备：移动端浏览器会粘住 :hover，点一下按钮就一直黄。
+   这里把所有顶栏圆钮的 hover 恢复默认色，消除粘滞黄框：
+   - 主题/语言：只在手指按住(:active)时高亮，松手即复原；
+   - 设置齿轮：黄框只由弹窗状态(.active)控制——弹窗打开时黄、关闭即复原，
+     手指离开后的粘滞 hover 不再让它变黄；
+   - Arcade 返回键(.back-btn)不属于 icon-btn，不受影响。 */
+@media (hover: none){
+  .nav-actions .icon-btn:hover{
+    color: var(--text-dim); border-color: var(--border-strong);
+  }
+  /* 弹窗打开时齿轮保持黄色，优先级高于上面的 hover 复位 */
+  .nav-actions .icon-btn.active,
+  .nav-actions .icon-btn.active:hover{
+    color: var(--accent); border-color: var(--accent);
+  }
+  /* 主题/语言按住时高亮 */
+  .nav-actions .icon-btn:not(#settingsBtn):active{
+    color: var(--accent); border-color: var(--accent);
+  }
+}
+
+/* ---------- 页面主体 ---------- */
+.shell{
+  padding: calc(var(--nav-h) + env(safe-area-inset-top, 0px) + 18px) 16px 40px;
+  max-width: 1180px; margin: 0 auto;
+}
+
+/* 模式切换条 */
+.mode-bar{
+  display:flex; gap:8px; justify-content:center; flex-wrap:wrap;
+  margin-bottom: 16px;
+}
+.mode-btn{
+  padding: 9px 18px; border-radius:999px;
+  border:1px solid var(--border-strong); background:var(--key); color:var(--text-dim);
+  font-size:.82rem; letter-spacing:1px; cursor:pointer; transition:.2s; white-space:nowrap;
+}
+.mode-btn:hover{ color: var(--text); border-color: var(--text-faint); }
+.mode-btn.active{
+  background: linear-gradient(135deg, var(--c1), var(--c6));
+  border-color: transparent; color: #17130a; font-weight:700;
+}
+
+/* 状态栏 */
+.hud{
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  flex-wrap:wrap; margin-bottom:14px;
+}
+.stat{
+  display:flex; flex-direction:column; align-items:center; gap:2px;
+  min-width:82px; padding:8px 14px;
+  border:1px solid var(--border); border-radius:12px; background:var(--bg-raise);
+}
+.stat-label{ font-size:.62rem; letter-spacing:1.4px; text-transform:uppercase; color:var(--text-faint); }
+.stat-value{ font-size:1.15rem; font-weight:800; font-variant-numeric: tabular-nums; color:var(--text); }
+.stat-value.c1{ color: var(--c1); }
+.stat-value.c2{ color: var(--c2); }
+.stat-value.c3{ color: var(--c3); }
+
+/* 面板 */
+.panel{
+  background: var(--bg-raise); border:1px solid var(--border); border-radius:16px;
+  padding:16px; box-shadow: var(--shadow);
+}
+
+/* 通用按钮 */
+.btn{
+  padding:10px 20px; border-radius:10px; cursor:pointer;
+  border:1px solid var(--border-strong); background:var(--key); color:var(--text);
+  font-size:.85rem; letter-spacing:1px; transition:.2s; white-space:nowrap;
+}
+.btn:hover{ border-color: var(--accent); color: var(--accent); }
+.btn:active{ transform: scale(.97); }
+.btn-primary{
+  background: linear-gradient(135deg, var(--c1), var(--c6));
+  border-color: transparent; color:#17130a; font-weight:700;
+}
+.btn-primary:hover{ color:#17130a; filter: brightness(1.06); }
+.btn:disabled{ opacity:.45; cursor:not-allowed; }
+
+.actions{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:16px; }
+
+/* 提示条 */
+.toast{
+  position: fixed; left:50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 14px);
+  background: var(--bg-raise); color: var(--text);
+  border:1px solid var(--border-strong); border-radius:999px;
+  padding:11px 22px; font-size:.84rem; letter-spacing:.5px;
+  box-shadow: var(--shadow); opacity:0; pointer-events:none; transition:.28s; z-index:400;
+  max-width: 88vw; text-align:center;
+}
+.toast.show{ opacity:1; transform: translate(-50%, 0); }
+
+/* 键位提示 */
+.kbd-hint{
+  text-align:center; margin-top:12px; font-size:.74rem; letter-spacing:.6px;
+  color: var(--text-faint); line-height:1.9;
+}
+kbd{
+  display:inline-block; padding:1px 6px; margin:0 1px;
+  border:1px solid var(--border-strong); border-bottom-width:2px; border-radius:5px;
+  background: var(--key); font-family:inherit; font-size:.72rem; color: var(--text-dim);
+}
+
+/* 手机方向键 */
+.dpad{
+  display:none; gap:6px; justify-content:center; align-items:center;
+  margin-top:14px; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 52px);
+}
+.dpad button{
+  border:1px solid var(--border-strong); background: var(--key); color: var(--text-dim);
+  border-radius:12px; font-size:1.1rem; cursor:pointer; transition:.15s;
+}
+.dpad button:active{ background: var(--key-hover); color: var(--accent); }
+
+/* 对战双方标签 */
+.players{ display:flex; gap:14px; justify-content:center; flex-wrap:wrap; }
+.player-tag{
+  display:inline-flex; align-items:center; gap:6px;
+  font-size:.74rem; letter-spacing:1px; color: var(--text-dim);
+}
+.player-tag .dot{ width:9px; height:9px; border-radius:50%; display:inline-block; }
+
+@media (max-width: 700px){
+  .game-title{ font-size:.86rem; letter-spacing:1.2px; }
+  .back-btn{ padding:7px 11px 7px 8px; font-size:.78rem; }
+  .shell{ padding-left:12px; padding-right:12px; }
+  .mode-btn{ padding:8px 14px; font-size:.78rem; }
+  .dpad{ display:grid; }
+}
+/* ---------- 街机氛围：页面背景的彩色光斑 ---------- */
+body::before{
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background:
+    radial-gradient(680px 420px at 12% -8%, rgba(212,175,55,.16), transparent 62%),
+    radial-gradient(620px 400px at 88% 4%, rgba(204,93,232,.14), transparent 64%),
+    radial-gradient(560px 420px at 50% 108%, rgba(77,171,247,.13), transparent 62%);
+}
+html.light body::before{
+  background:
+    radial-gradient(680px 420px at 12% -8%, rgba(184,134,11,.12), transparent 62%),
+    radial-gradient(620px 400px at 88% 4%, rgba(156,54,181,.10), transparent 64%),
+    radial-gradient(560px 420px at 50% 108%, rgba(28,126,214,.10), transparent 62%);
+}
+.shell{ position:relative; z-index:1; }
+
+/* 面板顶部一条彩色细线 */
+.panel{ position:relative; overflow:hidden; }
+.panel::before{
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg, var(--c3), var(--c1), var(--c5), var(--c4), var(--c2), var(--c6));
+  opacity:.75;
+}
+
+/* 模式按钮的彩色描边 */
+.mode-btn:not(.active){ border-color: color-mix(in srgb, var(--border-strong) 70%, var(--c3) 30%); }
+.mode-btn:not(.active):hover{ border-color: var(--c7); color: var(--c7); }
+
+/* 状态数值用彩色，让 HUD 更活 */
+.stat:nth-child(1) .stat-value{ color: var(--c3); }
+.stat:nth-child(2) .stat-value{ color: var(--c1); }
+.stat:nth-child(3) .stat-value{ color: var(--c5); }
+.stat:nth-child(4) .stat-value{ color: var(--c2); }

@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A Letter From Yongjian Wang</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { color-scheme: dark; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    html.light { color-scheme: light; }
+    body {
+      background-color: #0b0b0b;
+      color: #f4f4f4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    /* 导航栏基础布局 — 始终实色背景 */
+    nav {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 1.2rem 5%;
+      background: #0b0b0b;
+      position: fixed; width: 100%; top: 0; z-index: 100;
+      border-bottom: 1px solid #333;
+    }
+    .logo { font-size: 1.4rem; letter-spacing: 3px; font-weight: bold; color: #fff; text-transform: uppercase; text-decoration: none; white-space: nowrap; }
+
+    /* 桌面端右侧导航容器 */
+    .nav-right-container {
+      display: flex;
+      align-items: center;
+      gap: 2.5rem;
+    }
+
+    .nav-links { display: flex; gap: 2rem; align-items: center; }
+    /* 深色模式：菜单文字统一为纯白，禁止任何过渡动画和下划线 */
+    .nav-links a,
+    .nav-links a:hover,
+    .nav-links a.active,
+    .nav-links a.active:hover { color: #ffffff !important; text-decoration: none !important; letter-spacing: 2px; font-size: 0.9rem; white-space: nowrap; }
+
+    /* 语言与主题按钮统一规格 */
+    .nav-ctrl-group { display: flex; align-items: center; gap: 8px; }
+    .nav-divider { width: 1px; height: 18px; background: #555; }
+    html.light .nav-divider { background: #c2bdb2; }
+
+    .lang-btn, .theme-btn {
+      height: 30px; padding: 0 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; background: transparent; border-radius: 0;
+      color: #fff; cursor: pointer; font-size: 0.8rem; letter-spacing: 1px;
+      white-space: nowrap;
+    }
+    .lang-btn:hover, .theme-btn:hover { color: #fff; }
+    .theme-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* Apple 官网精细化汉堡包按钮 */
+    .menu-toggle {
+      display: none; position: relative;
+      width: 18px; height: 18px;
+      background: transparent; border: none; cursor: pointer; padding: 0; z-index: 101;
+    }
+    .menu-toggle .bar {
+      position: absolute; left: 0;
+      width: 100%; height: 2px;
+      background-color: #e5e5e5; border-radius: 1px;
+      transition: transform 0.35s cubic-bezier(0.52, 0.16, 0.52, 0.84), top 0.35s cubic-bezier(0.52, 0.16, 0.52, 0.84);
+    }
+
+    .menu-toggle .bar:nth-child(1) { top: 4px; }
+    .menu-toggle .bar:nth-child(2) { top: 12px; }
+
+    .menu-toggle.active .bar:nth-child(1) {
+      top: 8px;
+      transform: rotate(45deg);
+    }
+    .menu-toggle.active .bar:nth-child(2) {
+      top: 8px;
+      transform: rotate(-45deg);
+    }
+
+    /* 📱 移动端响应式布局 */
+    @media (max-width: 1024px) {
+      nav { padding: 1.1rem 6%; }
+      .logo { font-size: 1.1rem; letter-spacing: 2px; }
+
+      .nav-right-container { gap: 16px; }
+
+      .menu-toggle { display: block; }
+
+      .nav-links {
+        position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+        background-color: #0b0b0b;
+        flex-direction: column; align-items: flex-start; justify-content: flex-start;
+        padding: 100px 10% 40px 10%; gap: 24px;
+        visibility: hidden; pointer-events: none;
+        opacity: 0;
+        transition: opacity 0s linear 0.45s, visibility 0s linear 0.45s;
+        will-change: opacity;
+        z-index: 99;
+      }
+      .nav-links.active {
+        opacity: 1; visibility: visible; pointer-events: auto;
+        transition: opacity 0.1s ease-out, visibility 0s linear 0s;
+      }
+      .nav-links.closing {
+        opacity: 0; visibility: hidden;
+        transition: opacity 0.25s cubic-bezier(0.4, 0, 1, 1), visibility 0s linear 0.25s;
+      }
+
+      .nav-links a,
+      .nav-links a:hover,
+      .nav-links a.active,
+      .nav-links a.active:hover {
+        font-size: 1.65rem; font-weight: 600; letter-spacing: 1.5px;
+        color: #ffffff !important; text-decoration: none !important;
+        width: 100%; display: block; padding: 4px 0;
+      }
+
+      /* 菜单项动画 */
+      .nav-links a {
+        opacity: 0; transform: translateY(40px);
+        transition: opacity 0.35s cubic-bezier(0.25, 0.1, 0.25, 1), transform 0.35s cubic-bezier(0.25, 0.1, 0.25, 1);
+        will-change: opacity, transform;
+      }
+      .nav-links.active a { opacity: 1; transform: translateY(0); }
+      .nav-links.active a:nth-child(1) { transition-delay: 0.04s; }
+      .nav-links.active a:nth-child(2) { transition-delay: 0.10s; }
+      .nav-links.active a:nth-child(3) { transition-delay: 0.16s; }
+      .nav-links.active a:nth-child(4) { transition-delay: 0.22s; }
+
+      .nav-links.closing a { opacity: 0; transform: translateY(-10px); transition-delay: 0s; }
+    }
+
+    /* 主内容布局 */
+    .letter-container {
+      padding: 120px 5% 60px 5%;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    .letter-header {
+      text-align: center;
+      margin-bottom: 50px;
+    }
+
+    .letter-title {
+      font-size: 2.2rem;
+      font-weight: 700;
+      color: #d4af37;
+      letter-spacing: 3px;
+      margin-bottom: 15px;
+    }
+
+    .letter-date {
+      font-size: 0.95rem;
+      color: #888;
+      letter-spacing: 2px;
+      margin-bottom: 30px;
+    }
+
+    .letter-photo {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      width: 600px;
+      height: auto;
+      border-radius: 8px;
+      object-fit: cover;
+    }
+
+    .letter-body {
+      font-size: 1.05rem;
+      line-height: 2;
+      color: #e0e0e0;
+    }
+
+    .letter-body p {
+      margin-bottom: 25px;
+      text-align: justify;
+      text-justify: inter-word;
+    }
+
+    /* 英文按音节断词，避免两端对齐后字距过大 */
+    html[lang="en"] .letter-body p {
+      hyphens: auto;
+      -webkit-hyphens: auto;
+    }
+
+    /* 英文模式：正文首字母下沉两行，加粗黑体
+       不用 ::first-letter：Safari 会忽略伪元素上的行高，把字撑到第三行。
+       改用真实浮动元素，盒高（= line-height）按断点写死为“略小于 2 行正文”，
+       这样首字母只占两行，第三行必定从左边开始 */
+    .dropcap {
+      float: left;
+      display: block;
+      font-size: 3.6em;
+      /* 两行正文高 = 1.05rem × 2 × 2 = 4.2rem，取 4.0rem 留 3px 余量，
+         避免 iOS Safari 舍入后占位越界把第三行挤成缩进 */
+      line-height: 4.0rem;
+      height: 4.0rem;
+      font-weight: 900;
+      font-family: "Helvetica Neue", Helvetica, Arial, "Heiti SC", "SimHei", sans-serif;
+      padding-right: 0.08em;
+      margin-top: 0;
+    }
+
+    .letter-signature {
+      margin-top: 50px;
+      text-align: right;
+      font-style: italic;
+      color: #d4af37;
+    }
+
+    .letter-sign-name {
+      font-size: 1.2rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .letter-sign-date {
+      font-size: 0.9rem;
+      color: #888;
+    }
+
+    /* ===== 浅色主题覆盖 ===== */
+    html.light body {
+      background-color: #f7f6f3;
+      color: #26262a;
+    }
+    html.light nav {
+      background: #ffffff;
+      border-bottom-color: #ddd8cf;
+    }
+    html.light .logo {
+      color: #17171a;
+    }
+
+    /* 浅色模式：所有菜单文字全部统一为纯黑 */
+    html.light .nav-links a,
+    html.light .nav-links a:hover,
+    html.light .nav-links a.active,
+    html.light .nav-links a.active:hover { color: #000000 !important; text-decoration: none !important; }
+
+    html.light .lang-btn,
+    html.light .theme-btn {
+      color: #17171a;
+    }
+    html.light .lang-btn:hover,
+    html.light .theme-btn:hover {
+      color: #000;
+    }
+    html.light .menu-toggle .bar {
+      background-color: #3a3a3e;
+    }
+    html.light .letter-title {
+      color: #b8922a;
+    }
+    html.light .letter-date {
+      color: #5a5a60;
+    }
+    html.light .letter-body {
+      color: #2b2b30;
+    }
+    html.light .letter-signature {
+      color: #b8922a;
+    }
+    html.light .letter-sign-date {
+      color: #5a5a60;
+    }
+    @media (max-width: 1024px) {
+      html.light .nav-links {
+        background-color: #f7f6f3;
+      }
+    }
+
+    /* 移动端响应式 */
+    @media (max-width: 900px) {
+      .letter-container {
+        padding: 110px 6% 50px 6%;
+      }
+      .letter-title {
+        font-size: 1.8rem;
+      }
+      .letter-body {
+        font-size: 1rem;
+        line-height: 1.9;
+      }
+      /* 两行正文 = 1rem × 1.9 × 2 = 3.8rem，取 3.64rem 留余量防舍入 */
+      .dropcap {
+        line-height: 3.64rem;
+        height: 3.64rem;
+      }
+    }
+
+    @media (max-width: 500px) {
+      .letter-container {
+        padding: 100px 5% 40px 5%;
+      }
+      .letter-title {
+        font-size: 1.5rem;
+        letter-spacing: 1.5px;
+      }
+      .letter-date {
+        font-size: 0.85rem;
+      }
+      .letter-body {
+        font-size: 0.95rem;
+        line-height: 1.85;
+      }
+      /* 两行正文 = 0.95rem × 1.85 × 2 ≈ 3.52rem，取 3.44rem 留余量防舍入 */
+      .dropcap {
+        line-height: 3.44rem;
+        height: 3.44rem;
+      }
+      .letter-body p {
+        margin-bottom: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="index.html" class="logo">YONGJIAN WANG</a>
+
+    <div class="nav-right-container">
+      <div class="nav-ctrl-group">
+        <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" aria-label="Toggle theme">
+          <svg id="theme-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        </button>
+        <span class="nav-divider" aria-hidden="true"></span>
+        <button class="lang-btn" onclick="toggleLanguage()" id="lang-btn">中</button>
+      </div>
+
+      <div class="nav-links" id="navLinks">
+        <a href="arcade.html" id="nav-arcade">Arcade</a>
+        <a href="gallery.html" id="nav-gallery">Gallery</a>
+        <a href="utility.html" id="nav-utility">Utility</a>
+        <a href="nav.html" id="nav-nav">Navigation</a>
+      </div>
+
+      <button class="menu-toggle" id="menuToggle" aria-label="Toggle Menu">
+        <span class="bar"></span>
+        <span class="bar"></span>
+      </button>
+    </div>
+  </nav>
+
+  <div class="letter-container">
+    <div class="letter-header">
+      <h1 class="letter-title" id="letter-title">A Letter From Yongjian Wang</h1>
+      <img src="Celestial%20Portraits%20Over%20the%20Campus%20Field.png" alt="Celestial Portraits Over the Campus Field" class="letter-photo">
+    </div>
+
+    <div class="letter-body">
+      <p id="letter-p3"><span class="dropcap">H</span>is name is Tian Chenshuo (Markus), my college mate. We met in mid-November 2025. He added me on WeChat first, saying he wanted to meet more people. But he also told me he's an introverted, low-energy type. He knows far more people than I do and has a very strong network. I admire him greatly; he's exceptionally good at communication and planning, and he's very understanding and compassionate! We spend a lot of time together every day, to the point that one day he told me, "I dream about you almost every night." He's treated me to many meals, movies, karaoke, and even took me to Universal Studios Beijing and a visit to CCTV Headquarters in Beijing. He brought me happiness and joy, and also made me feel what it means to be loved.</p>
+    </div>
+  </div>
+
+  <script>
+    /* ===== 深浅色主题 ===== */
+    const THEME_SUN = '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>';
+    const THEME_MOON = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>';
+
+    function siteTheme() {
+      let saved = null;
+      try { saved = localStorage.getItem('yw_calc_theme'); } catch (e) { /* 忽略 */ }
+      if (saved === 'light' || saved === 'dark') return saved;
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+
+    function applySiteTheme(mode) {
+      document.documentElement.classList.toggle('light', mode === 'light');
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.innerHTML = (mode === 'light') ? THEME_MOON : THEME_SUN;
+    }
+
+    function toggleTheme() {
+      const next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+      try { localStorage.setItem('yw_calc_theme', next); } catch (e) { /* 忽略 */ }
+      applySiteTheme(next);
+    }
+
+    applySiteTheme(siteTheme());
+
+    /* 语言切换字典及更新逻辑 */
+    let currentLang = 'en';
+    const i18n = {
+      en: {
+        navArcade: 'Arcade',
+        navGallery: 'Gallery',
+        navUtility: 'Utility',
+        navNav: 'Navigation',
+        langBtn: '中',
+        pageTitle: 'A Letter From Yongjian Wang',
+        p3: 'His name is Tian Chenshuo (Markus), my college mate. We met in mid-November 2025. He added me on WeChat first, saying he wanted to meet more people. But he also told me he\'s an introverted, low-energy type. He knows far more people than I do and has a very strong network. I admire him greatly; he\'s exceptionally good at communication and planning, and he\'s very understanding and compassionate! We spend a lot of time together every day, to the point that one day he told me, "I dream about you almost every night." He\'s treated me to many meals, movies, karaoke, and even took me to Universal Studios Beijing and a visit to CCTV Headquarters in Beijing. He brought me happiness and joy, and also made me feel what it means to be loved.'
+      },
+      zh: {
+        navArcade: '街机游戏',
+        navGallery: '照片画廊',
+        navUtility: '实用工具',
+        navNav: '网址导航',
+        langBtn: 'EN',
+        pageTitle: '来自王涌鉴的一封信',
+        p3: '他叫田晨硕(Markus)，我大学时的mate。我跟他是在2025年11月中认识的，他先加了我WeChat，他说想认识周围更多的人。但他又跟我说他是个I人就是性格有些内向，低能量的那种。他认识的人比我多得多，拥有很强的人脉，我非常敬佩他，他特别善于沟通和策划，而且很容易理解别人，同情心特别强！他跟我每天能在一起的时间特别长，以至于有一天他跟我说“我每晚基本都能梦见你”。他请过我很多次，吃饭，看电影，唱卡拉OK，带我去玩儿北京环球影城，参观北京中央电视台。他为我带来幸福与快乐，同时也让我感受到什么是“被爱”。'
+      }
+    };
+
+    function updateLang() {
+      const t = i18n[currentLang];
+      document.documentElement.setAttribute('lang', currentLang === 'zh' ? 'zh' : 'en');
+      document.getElementById('nav-arcade').innerText = t.navArcade;
+      document.getElementById('nav-gallery').innerText = t.navGallery;
+      document.getElementById('nav-utility').innerText = t.navUtility;
+      document.getElementById('nav-nav').innerText = t.navNav;
+      document.getElementById('lang-btn').innerText = t.langBtn;
+      document.getElementById('letter-title').innerText = t.pageTitle;
+      const p3 = document.getElementById('letter-p3');
+      if (currentLang === 'zh') {
+        p3.textContent = t.p3;
+      } else {
+        p3.innerHTML = '<span class="dropcap">' + t.p3.charAt(0) + '</span>' + t.p3.slice(1);
+      }
+    }
+
+    function toggleLanguage() {
+      currentLang = currentLang === 'en' ? 'zh' : 'en';
+      updateLang();
+    }
+
+    /* 菜单展开/收起（带流畅动画） */
+    const menuToggle = document.getElementById('menuToggle');
+    const navLinksEl = document.getElementById('navLinks');
+    menuToggle.addEventListener('click', () => {
+      if (navLinksEl.classList.contains('active')) {
+        navLinksEl.classList.add('closing');
+        navLinksEl.classList.remove('active');
+        menuToggle.classList.remove('active');
+        setTimeout(() => navLinksEl.classList.remove('closing'), 300);
+      } else {
+        navLinksEl.classList.remove('closing');
+        navLinksEl.classList.add('active');
+        menuToggle.classList.add('active');
+      }
+    });
+  </script>
+</body>
+</html>

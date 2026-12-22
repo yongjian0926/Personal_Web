@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b0b0b">
+<title>Chess | Yongjian Wang</title>
+<link rel="stylesheet" href="arcade.css?v=20261212c">
+<style>
+  .board-wrap{ display:flex; justify-content:center; }
+  #board{ display:block; border-radius:12px; overflow:hidden; border:1px solid var(--border-strong); touch-action:manipulation; max-width:100%; }
+  .captured{ display:flex; gap:4px; align-items:center; min-height:26px; font-size:1rem; letter-spacing:1px; flex-wrap:wrap; justify-content:center; }
+  .captured span{ opacity:.85; }
+  /* 顶栏留出：遮罩从导航栏下沿起，不遮挡返回键/设置键所在那一行 */
+  .overlay{ position:fixed; top:calc(var(--nav-h) + env(safe-area-inset-top, 0px)); left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; background:rgba(0,0,0,.72); color:#fff; text-align:center; padding:24px; z-index:300; }
+  html.light .overlay{ background:rgba(247,246,243,.92); color:#1e1d1a; }
+  .overlay h3{ font-size:1.4rem; letter-spacing:2px; color:var(--c1); }
+  .overlay p{ font-size:.85rem; letter-spacing:.6px; opacity:.85; max-width:420px; line-height:1.7; }
+  .cap-row{ display:flex; justify-content:space-between; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+  .cap-side{ flex:1; min-width:120px; text-align:center; }
+  .cap-label{ font-size:.64rem; letter-spacing:1.4px; text-transform:uppercase; color:var(--text-faint); margin-bottom:4px; }
+
+  /* 设置弹窗 */
+  /* 弹窗动画：JS 用 hidden + .open/.closing 三态驱动。
+     打开：先移除 hidden（此时仍是关闭样式），下一帧加 .open 触发入场过渡；
+     关闭：加 .closing 播退场，transitionend/兜底定时后才真正 hidden。 */
+  .modal-mask{
+    position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(0px); padding:20px;
+    opacity:0; visibility:hidden; pointer-events:none; will-change:opacity;
+    transition:opacity .34s ease, visibility .34s ease, backdrop-filter .34s ease;
+  }
+  .modal-mask.open{
+    opacity:1; visibility:visible; pointer-events:auto; backdrop-filter: blur(3px);
+    transition:opacity .3s ease, visibility .3s ease, backdrop-filter .3s ease;
+  }
+  .modal-mask.closing{
+    opacity:0; visibility:hidden; pointer-events:none; backdrop-filter: blur(0px);
+    transition:opacity .22s ease-in, visibility .22s ease-in, backdrop-filter .22s ease-in;
+  }
+  .modal{
+    width:min(360px, 92vw); border:1px solid var(--border-strong); border-radius:16px;
+    background: var(--panel-solid, #141312); color: var(--text);
+    box-shadow:0 24px 60px rgba(0,0,0,.45); overflow:hidden;
+    transform:translateY(26px) scale(.94); opacity:0; will-change:transform,opacity;
+    transition:transform .36s cubic-bezier(.34,1.42,.5,1), opacity .24s ease;
+  }
+  .modal-mask.open .modal{ transform:translateY(0) scale(1); opacity:1; }
+  .modal-mask.closing .modal{ transform:translateY(18px) scale(.95); opacity:0;
+    transition:transform .22s cubic-bezier(.4,0,1,1), opacity .18s ease-in; }
+  /* 设置组交错渐入 */
+  .modal-mask .set-group{ opacity:0; transform:translateY(12px); }
+  .modal-mask.open .set-group{
+    opacity:1; transform:translateY(0);
+    transition:opacity .3s ease .12s, transform .3s cubic-bezier(.16,1,.3,1) .12s;
+  }
+  .modal-mask.open .set-group:nth-of-type(2){
+    transition-delay:.18s, .18s;
+  }
+  .modal-mask.open .set-group:nth-of-type(3){
+    transition-delay:.24s, .24s;
+  }
+  @media (prefers-reduced-motion: reduce){
+    .modal-mask, .modal-mask.open, .modal-mask.closing, .modal,
+    .modal-mask.open .modal, .modal-mask.closing .modal,
+    .modal-mask .set-group, .modal-mask.open .set-group{ transition-duration:.01s !important; transition-delay:0s !important; }
+  }
+  html.light .modal{ background:#faf9f6; box-shadow:0 24px 60px rgba(0,0,0,.18); }
+  .modal-head{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 18px; border-bottom:1px solid var(--border);
+  }
+  .modal-head h4{ margin:0; font-size:.95rem; letter-spacing:1.5px; color: var(--c1); }
+  .modal-close{
+    border:none; background:none; color: var(--text-dim); font-size:1.1rem; cursor:pointer;
+    width:28px; height:28px; border-radius:8px; transition:.2s;
+  }
+  .modal-close:hover{ color: var(--text); background: var(--key-hover); }
+  .modal-body{ padding:16px 18px 20px; display:flex; flex-direction:column; gap:16px; }
+  .set-group label{ display:block; font-size:.7rem; text-transform:uppercase; letter-spacing:1.2px; opacity:.65; margin-bottom:8px; }
+  .seg{ display:flex; gap:8px; }
+  .seg button{
+    flex:1; padding:9px 6px; border-radius:10px; cursor:pointer; transition:.18s;
+    border:1px solid var(--border-strong); background: var(--key); color: var(--text-dim);
+    font-size:.8rem; letter-spacing:.4px;
+  }
+  .seg button:hover{ color: var(--text); }
+  /* GAME 组动作按钮（Restart/Undo）：点击时金色按压反馈；
+     :active 在 iOS Safari 对 button 不可靠，补 touchstart/touchend 挂 .press 类兜底 */
+  .set-actions button:active, .set-actions button.press{
+    background: linear-gradient(135deg, var(--c1), var(--c6)); color:#17130a;
+    border-color:transparent; font-weight:700; transform:scale(.96);
+  }
+  .seg button.active{
+    background: linear-gradient(135deg, var(--c1), var(--c6)); color:#17130a;
+    border-color:transparent; font-weight:700;
+  }
+  .promotion-choices button{ font-size:1.9rem; line-height:1.15; padding:12px 4px; }
+  .promotion-choices small{ display:block; font-size:.72rem; margin-top:4px; }
+</style>
+</head>
+<body>
+<nav class="top-nav">
+  <a href="arcade.html" class="back-btn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Arcade</span></a>
+  <div class="game-title" id="gameTitle"><span class="accent">◆</span> <span id="gameBaseTitle">Chess</span></div>
+  <div class="nav-actions">
+    <button class="icon-btn" onclick="toggleTheme()" aria-label="Theme"><svg id="themeIcon" viewBox="0 0 24 24"></svg></button>
+    <button class="icon-btn" id="settingsBtn" onclick="toggleSettings()" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button class="icon-btn" id="langBtn" onclick="toggleLanguage()">中</button>
+  </div>
+</nav>
+
+<div class="shell">
+  <div class="hud">
+    <div class="stat"><span class="stat-label" data-i18n="white">White</span><span class="stat-value" id="statW">—</span></div>
+    <div class="stat"><span class="stat-label" data-i18n="modeLabel">Mode</span><span class="stat-value c1" id="hudMode">VS Computer</span></div>
+    <div class="stat"><span class="stat-label" data-i18n="black">Black</span><span class="stat-value" id="statB">—</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="cap-row">
+      <div class="cap-side"><div class="cap-label" data-i18n="capW">Captured by White</div><div class="captured" id="capW"></div></div>
+      <div class="cap-side"><div class="cap-label" data-i18n="capB">Captured by Black</div><div class="captured" id="capB"></div></div>
+    </div>
+    <div class="board-wrap"><canvas id="board"></canvas></div>
+    <div class="kbd-hint" data-i18n="hint">Click a piece, then a highlighted square. Castling and en passant are supported; pawn promotion is supported.</div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <h3 id="ovTitle" data-i18n="readyTitle">Ready?</h3>
+  <p id="ovText" data-i18n="readyText">You play White. Click a piece to see its legal moves.</p>
+  <button class="btn btn-primary" id="ovBtn" data-i18n="start">Start</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-mask" id="settingsModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal-head">
+      <h4 id="setTitle" data-i18n="settings">Settings</h4>
+      <button class="modal-close" onclick="closeSettings()" aria-label="Close">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="set-group">
+        <label data-i18n="modeLabel">Mode</label>
+        <div class="seg">
+          <button data-mode="ai" data-i18n="modeAi">VS Computer</button>
+          <button data-mode="pvp" data-i18n="modePvp">Two Players</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="firstLabel">You Play</label>
+        <div class="seg">
+          <button data-first="w" data-i18n="firstWhite">White</button>
+          <button data-first="b" data-i18n="firstBlack">Black</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label data-i18n="game">Game</label>
+        <div class="seg set-actions">
+          <button id="restartBtnSet" data-i18n="restart">Restart</button>
+          <button id="undoBtnSet" data-i18n="undo">Undo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="promotionModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="promotionTitle">
+    <div class="modal-head"><h4 id="promotionTitle">Promote to</h4></div>
+    <div class="modal-body">
+      <div class="seg promotion-choices">
+        <button data-promotion="Q" aria-label="Queen">♕<small>Queen</small></button>
+        <button data-promotion="R" aria-label="Rook">♖<small>Rook</small></button>
+        <button data-promotion="B" aria-label="Bishop">♗<small>Bishop</small></button>
+        <button data-promotion="N" aria-label="Knight">♘<small>Knight</small></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.GAME_I18N={
+  en:{ title:'Chess', modeAi:'VS Computer', modePvp:'Two Players', settings:'Settings', modeLabel:'Mode',
+    white:'White', black:'Black', turn:'Turn',
+    capW:'Captured by White', capB:'Captured by Black',
+    readyTitle:'Ready?', readyText:'You play White. Click a piece, then a highlighted square to move.',
+    start:'Start', restart:'Restart', undo:'Undo', game:'Game',
+    firstLabel:'You Play', firstWhite:'White', firstBlack:'Black', youAre:'You play ', aiIs:'Computer plays ',
+    hint:'Click a piece, then a highlighted square. Castling and en passant are supported; pawn promotion is supported.',
+    youMove:'Your move', aiMove:'Computer is thinking', p2Move:'Black to move',
+    winWhite:'White wins', winBlack:'Black wins', stalemate:'Stalemate', draw:'Draw', check:'Check!', over:'Game over', finalBoard:'Final board', promotion:'Promote to', queen:'Queen', rook:'Rook', bishop:'Bishop', knight:'Knight'
+  },
+  zh:{ title:'国际象棋', modeAi:'人机对战', modePvp:'双人对战', settings:'设置', modeLabel:'模式',
+    white:'白方', black:'黑方', turn:'轮走',
+    capW:'白方吃子', capB:'黑方吃子',
+    readyTitle:'准备好了吗？', readyText:'你执白棋。点击棋子，再点高亮格子即可落子。',
+    start:'开始', restart:'重新开始', undo:'悔棋', game:'对局',
+    firstLabel:'你执', firstWhite:'白棋', firstBlack:'黑棋', youAre:'你执', aiIs:'电脑执',
+    hint:'点击棋子，再点高亮格子落子。支持王车易位与吃过路兵，兵到底线可选择升变棋子。',
+    youMove:'轮到你', aiMove:'电脑思考中', p2Move:'轮到黑方',
+    winWhite:'白方获胜', winBlack:'黑方获胜', stalemate:'逼和', draw:'和棋', check:'将军！', over:'对局结束', finalBoard:'最终棋盘', promotion:'升变为', queen:'后', rook:'车', bishop:'象', knight:'马'
+  }
+};
+
+var canvas=document.getElementById('board'), ctx=canvas.getContext('2d');
+// 先后手/模式偏好记忆（键名沿用 arcade.js 的 yw_ 前缀风格）
+function loadPrefs(){ try { return JSON.parse(localStorage.getItem('yw_chess_prefs')||'{}')||{}; } catch(e){ return {}; } }
+function savePrefs(){ try { localStorage.setItem('yw_chess_prefs', JSON.stringify({mode:mode, playerColor:playerColor})); } catch(e){ /* 隐私模式忽略 */ } }
+var _prefs=loadPrefs();
+var mode=_prefs.mode==='pvp'?'pvp':'ai';
+var playerColor=_prefs.playerColor==='b'?'b':'w';   // 人机对战时玩家执哪色（先后手设置）；白方永远先走
+var humanTurn=function(){ return mode==='pvp' || turnColor===playerColor; };
+var board=[];          // 64格，用 {t:'P',c:'w'} 表示
+var selected=-1, legalFor=[];
+var turnColor='w';
+var over=false, running=false;
+var moveHistory=[], capW=[], capB=[];   // 勿命名 history：预览环境会遮蔽为原生 History 对象
+var castlingRights={wK:true,wQ:true,bK:true,bQ:true};
+var enPassantTarget=-1;   // 上一步兵双步后可吃过路兵的目标格；-1 表示无
+var halfmoveClock=0;      // 自上次吃子/兵移动以来的半步数（50 步规则）
+var positionHistory=[];   // 真实对局局面键（含初始局面），用于三次重复判定
+var aiMoveTimer=null, gameGeneration=0; // 防止重开/悔棋后旧 AI 定时器串局
+var pendingPromotion=null; // 玩家兵升变待选择 {from,to}
+var viewRot=0;      // 双人对战自动旋转的累计角度（度）
+var spinAnim=null;  // 棋盘旋转动画状态
+var pieceAnim=null; // 棋子滑动动画状态
+var cell=64;
+
+var GLYPH={
+  w:{ K:'♔', Q:'♕', R:'♖', B:'♗', N:'♘', P:'♙' },
+  b:{ K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟' }
+};
+var NAMES={ K:'King', Q:'Queen', R:'Rook', B:'Bishop', N:'Knight', P:'Pawn' };
+
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+function newBoard(){
+  board=new Array(64).fill(null);
+  var back=['R','N','B','Q','K','B','N','R'];
+  for(var i=0;i<8;i++){
+    board[i]={t:back[i],c:'b'};                       // 索引 0..7 = 第8行（黑）
+    board[8+i]={t:'P',c:'b'};
+    board[48+i]={t:'P',c:'w'};
+    board[56+i]={t:back[i],c:'w'};
+  }
+  turnColor='w'; selected=-1; legalFor=[]; over=false;
+  capW=[]; capB=[]; moveHistory=[];
+  castlingRights={wK:true,wQ:true,bK:true,bQ:true};
+  enPassantTarget=-1; halfmoveClock=0;
+  positionHistory=[positionKey()];
+}
+
+// 局面键：棋盘 + 行棋方 + 易位权 + 有效的吃过路兵机会
+function positionKeyFor(side){
+  var parts=[];
+  for(var i=0;i<64;i++) parts.push(board[i] ? board[i].c+board[i].t : '..');
+  var rights=(castlingRights.wK?'K':'')+(castlingRights.wQ?'Q':'')+(castlingRights.bK?'k':'')+(castlingRights.bQ?'q':'');
+  var ep='-';
+  if(enPassantTarget>=0){
+    var er=rowOf(enPassantTarget), ec=colOf(enPassantTarget);
+    var pawnRow=er+(side==='w'?1:-1);
+    [-1,1].forEach(function(dc){
+      var pc=ec+dc;
+      if(inside(pawnRow,pc)){
+        var p=board[idx(pawnRow,pc)];
+        if(p&&p.t==='P'&&p.c===side) ep=String(enPassantTarget);
+      }
+    });
+  }
+  return parts.join('')+' '+side+' '+(rights||'-')+' '+ep;
+}
+function positionKey(){ return positionKeyFor(turnColor); }
+function repetitionCount(){
+  if(!positionHistory.length) return 0;
+  var key=positionHistory[positionHistory.length-1], n=0;
+  for(var i=0;i<positionHistory.length;i++) if(positionHistory[i]===key) n++;
+  return n;
+}
+function insufficientMaterial(){
+  var minors=[];
+  for(var i=0;i<64;i++){
+    var p=board[i];
+    if(!p||p.t==='K') continue;
+    if(p.t==='P'||p.t==='R'||p.t==='Q') return false;
+    minors.push({t:p.t,squareColor:(rowOf(i)+colOf(i))%2});
+  }
+  if(minors.length<=1) return true;
+  // 仅剩同色格象时不可能将杀
+  return minors.every(function(m){ return m.t==='B'&&m.squareColor===minors[0].squareColor; });
+}
+
+function idx(r,c){ return r*8+c; }          // r=0 是第8行（黑方底线）
+function rowOf(i){ return Math.floor(i/8); }
+function colOf(i){ return i%8; }
+function inside(r,c){ return r>=0&&r<8&&c>=0&&c<8; }
+
+function colorAt(i){ return board[i]?board[i].c:null; }
+function typeAt(i){ return board[i]?board[i].t:null; }
+
+function findKing(color){
+  for(var i=0;i<64;i++) if(board[i]&&board[i].t==='K'&&board[i].c===color) return i;
+  return -1;
+}
+
+/* 生成伪合法走法（不含自将判断） */
+function pseudoMoves(from){
+  var p=board[from];
+  if(!p) return [];
+  var r=rowOf(from), c=colOf(from), out=[];
+  var dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+
+  function push(rr,cc){
+    if(!inside(rr,cc)) return false;
+    var t=board[idx(rr,cc)];
+    if(t && t.c===p.c) return false;
+    out.push(idx(rr,cc));
+    return !t;
+  }
+
+  if(p.t==='P'){
+    var dir=p.c==='w'?-1:1;
+    var startRow=p.c==='w'?6:1;
+    var one=idx(r+dir,c);
+    if(inside(r+dir,c) && !board[one]){
+      out.push(one);
+      if(r===startRow && !board[idx(r+dir*2,c)]) out.push(idx(r+dir*2,c));
+    }
+    [[-1,-1],[-1,1]].forEach(function(d){
+      var rr=r+dir, cc=c+d[1];
+      if(inside(rr,cc) && board[idx(rr,cc)] && board[idx(rr,cc)].c!==p.c) out.push(idx(rr,cc));
+    });
+    // 吃过路兵：只在对方刚双步、且目标格与被吃兵都吻合时生成。
+    // 用显式 enPassantTarget 状态，搜索模拟中也能正确更新/回滚，不会串到后续回合。
+    if(enPassantTarget>=0 && rowOf(enPassantTarget)===r+dir && Math.abs(colOf(enPassantTarget)-c)===1){
+      var epPawn=board[idx(r,colOf(enPassantTarget))];
+      if(epPawn && epPawn.t==='P' && epPawn.c!==p.c && !board[enPassantTarget]){
+        out.push(enPassantTarget);
+      }
+    }
+  } else if(p.t==='N'){
+    [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(function(d){
+      push(r+d[0],c+d[1]);
+    });
+  } else if(p.t==='K'){
+    dirs.forEach(function(d){ push(r+d[0],c+d[1]); });
+    // 王车易位：王/车未动（易位权）、中间为空、王不在被将且不经过/落入被攻击格
+    var opp=p.c==='w'?'b':'w';
+    function canCastle(right, rookSq, emptySqs, kingPath){
+      if(!right) return false;
+      var rook=board[rookSq];
+      if(!rook||rook.t!=='R'||rook.c!==p.c) return false;
+      for(var i=0;i<emptySqs.length;i++) if(board[emptySqs[i]]) return false;
+      for(var j=0;j<kingPath.length;j++) if(isAttacked(kingPath[j],opp)) return false;
+      return true;
+    }
+    if(p.c==='w'&&from===60){
+      if(canCastle(castlingRights.wK,63,[61,62],[60,61,62])) out.push(62);
+      if(canCastle(castlingRights.wQ,56,[57,58,59],[60,59,58])) out.push(58);
+    } else if(p.c==='b'&&from===4){
+      if(canCastle(castlingRights.bK,7,[5,6],[4,5,6])) out.push(6);
+      if(canCastle(castlingRights.bQ,0,[1,2,3],[4,3,2])) out.push(2);
+    }
+  } else if(p.t==='B'||p.t==='R'||p.t==='Q'){
+    var use=[];
+    if(p.t==='B'||p.t==='Q') use=use.concat([[1,1],[1,-1],[-1,1],[-1,-1]]);
+    if(p.t==='R'||p.t==='Q') use=use.concat([[1,0],[-1,0],[0,1],[0,-1]]);
+    use.forEach(function(d){
+      var rr=r+d[0], cc=c+d[1];
+      while(push(rr,cc)){ rr+=d[0]; cc+=d[1]; }
+    });
+  }
+  return out;
+}
+
+// 直接按攻击规则判定（兵只攻击斜前方，不攻击正前方），也比逐子生成走法快得多
+function isAttacked(squareIdx, byColor){
+  var r=rowOf(squareIdx), c=colOf(squareIdx);
+  function pieceAt(rr,cc){ return inside(rr,cc)?board[idx(rr,cc)]:null; }
+  function isPiece(rr,cc,types){
+    var p=pieceAt(rr,cc);
+    return !!(p&&p.c===byColor&&types.indexOf(p.t)>=0);
+  }
+  // 兵：白兵在目标格下方一排，黑兵在目标格上方一排
+  var pawnRow=r+(byColor==='w'?1:-1);
+  if(isPiece(pawnRow,c-1,'P')||isPiece(pawnRow,c+1,'P')) return true;
+  // 马
+  var knight=[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for(var i=0;i<knight.length;i++) if(isPiece(r+knight[i][0],c+knight[i][1],'N')) return true;
+  // 王
+  for(var dr=-1;dr<=1;dr++) for(var dc=-1;dc<=1;dc++){
+    if((dr||dc)&&isPiece(r+dr,c+dc,'K')) return true;
+  }
+  // 车/后（直线）与象/后（斜线）：只看每条射线上的第一个棋子
+  var rays=[
+    {dirs:[[1,0],[-1,0],[0,1],[0,-1]],types:'RQ'},
+    {dirs:[[1,1],[1,-1],[-1,1],[-1,-1]],types:'BQ'}
+  ];
+  for(var g=0;g<rays.length;g++){
+    for(var d=0;d<rays[g].dirs.length;d++){
+      var rr=r+rays[g].dirs[d][0], cc=c+rays[g].dirs[d][1];
+      while(inside(rr,cc)){
+        var p=board[idx(rr,cc)];
+        if(p){
+          if(p.c===byColor&&rays[g].types.indexOf(p.t)>=0) return true;
+          break;
+        }
+        rr+=rays[g].dirs[d][0]; cc+=rays[g].dirs[d][1];
+      }
+    }
+  }
+  return false;
+}
+
+function inCheck(color){
+  var k=findKing(color);
+  if(k<0) return false;
+  return isAttacked(k, color==='w'?'b':'w');
+}
+
+function applyMove(from, to, keepHistory, promotion){
+  var p=board[from];
+  var captured=board[to];
+  var rec={
+    from:from, to:to, piece:p.t, color:p.c,
+    captured:captured?captured.t:null, cColor:captured?captured.c:null,
+    prevCastling:{wK:castlingRights.wK,wQ:castlingRights.wQ,bK:castlingRights.bK,bQ:castlingRights.bQ},
+    prevEnPassant:enPassantTarget, prevHalfmove:halfmoveClock, promotion:null
+  };
+
+  // 吃过路兵：只认当前 enPassantTarget，且被吃位置确有对方兵
+  if(p.t==='P' && !captured && to===enPassantTarget && colOf(from)!==colOf(to)){
+    var capIdx=idx(rowOf(from), colOf(to));
+    var epPawn=board[capIdx];
+    if(epPawn&&epPawn.t==='P'&&epPawn.c!==p.c){
+      rec.ep=capIdx; rec.captured='P'; rec.cColor=epPawn.c;
+      board[capIdx]=null;
+    }
+  }
+
+  // 王车易位
+  if(p.t==='K' && Math.abs(colOf(to)-colOf(from))===2){
+    var rookFrom = to>from ? to+1 : to-2;
+    var rookTo = to>from ? to-1 : to+1;
+    board[rookTo]=board[rookFrom];
+    board[rookFrom]=null;
+    rec.castle={from:rookFrom,to:rookTo};
+  }
+
+  board[to]=p;
+  board[from]=null;
+
+  // 兵升变在落子层统一完成，支持低升变；未指定时默认升后
+  if(p.t==='P' && (rowOf(to)===0||rowOf(to)===7)){
+    rec.promotion=['Q','R','B','N'].indexOf(promotion)>=0?promotion:'Q';
+    board[to]={t:rec.promotion,c:p.c};
+  }
+
+  // 更新易位权：王/车移动，或角落的车被吃，都会永久失去对应易位权
+  if(p.t==='K'){
+    if(p.c==='w'){ castlingRights.wK=false; castlingRights.wQ=false; }
+    else { castlingRights.bK=false; castlingRights.bQ=false; }
+  }
+  if(from===63||to===63) castlingRights.wK=false;
+  if(from===56||to===56) castlingRights.wQ=false;
+  if(from===7||to===7) castlingRights.bK=false;
+  if(from===0||to===0) castlingRights.bQ=false;
+
+  halfmoveClock=(p.t==='P'||rec.captured)?0:halfmoveClock+1;
+  enPassantTarget=(p.t==='P'&&Math.abs(rowOf(to)-rowOf(from))===2)
+    ? idx((rowOf(from)+rowOf(to))/2,colOf(from)) : -1;
+  if(enPassantTarget>=0) rec.pawnDoubleTo=to;
+
+  if(keepHistory!==false) moveHistory.push(rec);
+  return rec;
+}
+
+// 搜索专用回滚：不依赖 moveHistory，直接按 rec 还原棋盘与全部规则状态
+function rollback(rec){
+  board[rec.to]=null;
+  board[rec.from]={ t:rec.piece, c:rec.color };
+  if(rec.castle){
+    board[rec.castle.from]=board[rec.castle.to];
+    board[rec.castle.to]=null;
+  }
+  if(rec.captured){
+    var capIdx = rec.ep !== undefined ? rec.ep : rec.to;
+    board[capIdx]={ t:rec.captured, c:rec.cColor };
+  }
+  castlingRights={wK:rec.prevCastling.wK,wQ:rec.prevCastling.wQ,bK:rec.prevCastling.bK,bQ:rec.prevCastling.bQ};
+  enPassantTarget=rec.prevEnPassant;
+  halfmoveClock=rec.prevHalfmove;
+}
+
+function undoMove(){
+  var rec=moveHistory.pop();
+  if(!rec) return false;
+  rollback(rec);
+  if(rec.captured){
+    var caps=rec.color==='w'?capW:capB;
+    var at=caps.lastIndexOf(rec.captured);
+    if(at>=0) caps.splice(at,1);
+  }
+  if(positionHistory.length>1) positionHistory.pop();
+  turnColor=rec.color;
+  return rec;
+}
+
+function isLegalMove(from,to){
+  var p=board[from];
+  if(!p) return false;
+  var target=board[to];
+  if(target&&target.t==='K') return false; // 王只能被将，不能被吃
+  var rec=applyMove(from,to,false);
+  var bad=inCheck(p.c);
+  rollback(rec);
+  return !bad;
+}
+
+function legalMoves(from){
+  var p=board[from];
+  if(!p) return [];
+  return pseudoMoves(from).filter(function(to){ return isLegalMove(from,to); });
+}
+
+function allLegal(color){
+  var out=[];
+  for(var i=0;i<64;i++){
+    if(!board[i]||board[i].c!==color) continue;
+    var destinations=legalMoves(i);
+    for(var j=0;j<destinations.length;j++){
+      var to=destinations[j];
+      if(board[i].t==='P'&&(rowOf(to)===0||rowOf(to)===7)){
+        ['Q','R','B','N'].forEach(function(promotion){ out.push({from:i,to:to,promotion:promotion}); });
+      } else {
+        out.push({from:i,to:to});
+      }
+    }
+  }
+  return out;
+}
+
+// 静态搜索用：合法吃子 + 吃过路兵 + 升变着法
+function captureMoves(color){
+  var out=[];
+  for(var i=0;i<64;i++){
+    var p=board[i];
+    if(!p||p.c!==color) continue;
+    pseudoMoves(i).forEach(function(to){
+      var target=board[to];
+      var isCapture=!!target&&target.c!==color&&target.t!=='K';
+      var isEp=p.t==='P'&&to===enPassantTarget;
+      var isPromotion=p.t==='P'&&(rowOf(to)===0||rowOf(to)===7);
+      if(!(isCapture||isEp||isPromotion)||!isLegalMove(i,to)) return;
+      if(isPromotion){
+        ['Q','R','B','N'].forEach(function(promotion){ out.push({from:i,to:to,promotion:promotion}); });
+      } else {
+        out.push({from:i,to:to});
+      }
+    });
+  }
+  return out;
+}
+
+/* ---------- 电脑走棋：Alpha-Beta 极小极大搜索 ---------- */
+var VALUE={ P:100, N:320, B:330, R:500, Q:900, K:20000 };
+var MATE=1e6;
+
+// 棋子位置价值表（以白方视角，索引 0=a8…63=h1；黑方镜像使用）
+var PST={
+  P:[0,0,0,0,0,0,0,0,
+     50,50,50,50,50,50,50,50,
+     10,10,20,30,30,20,10,10,
+     5,5,10,25,25,10,5,5,
+     0,0,0,20,20,0,0,0,
+     5,-5,-10,0,0,-10,-5,5,
+     5,10,10,-20,-20,10,10,5,
+     0,0,0,0,0,0,0,0],
+  N:[-50,-40,-30,-30,-30,-30,-40,-50,
+     -40,-20,0,0,0,0,-20,-40,
+     -30,0,10,15,15,10,0,-30,
+     -30,5,15,20,20,15,5,-30,
+     -30,0,15,20,20,15,0,-30,
+     -30,5,10,15,15,10,5,-30,
+     -40,-20,0,5,5,0,-20,-40,
+     -50,-40,-30,-30,-30,-30,-40,-50],
+  B:[-20,-10,-10,-10,-10,-10,-10,-20,
+     -10,0,0,0,0,0,0,-10,
+     -10,0,5,10,10,5,0,-10,
+     -10,5,5,10,10,5,5,-10,
+     -10,0,10,10,10,10,0,-10,
+     -10,10,10,10,10,10,10,-10,
+     -10,5,0,0,0,0,5,-10,
+     -20,-10,-10,-10,-10,-10,-10,-20],
+  R:[0,0,0,0,0,0,0,0,
+     5,10,10,10,10,10,10,5,
+     -5,0,0,0,0,0,0,-5,
+     -5,0,0,0,0,0,0,-5,
+     -5,0,0,0,0,0,0,-5,
+     -5,0,0,0,0,0,0,-5,
+     -5,0,0,0,0,0,0,-5,
+     0,0,0,5,5,0,0,0],
+  Q:[-20,-10,-10,-5,-5,-10,-10,-20,
+     -10,0,0,0,0,0,0,-10,
+     -10,0,5,5,5,5,0,-10,
+     -5,0,5,5,5,5,0,-5,
+     0,0,5,5,5,5,0,-5,
+     -10,5,5,5,5,5,0,-10,
+     -10,0,5,0,0,0,0,-10,
+     -20,-10,-10,-5,-5,-10,-10,-20],
+  K:[-30,-40,-40,-50,-50,-40,-40,-30,
+     -30,-40,-40,-50,-50,-40,-40,-30,
+     -30,-40,-40,-50,-50,-40,-40,-30,
+     -30,-40,-40,-50,-50,-40,-40,-30,
+     -20,-30,-30,-40,-40,-30,-30,-20,
+     -10,-20,-20,-20,-20,-20,-20,-10,
+     20,20,0,0,0,0,20,20,
+     20,30,10,0,0,10,30,20]
+};
+
+function evaluateBoard(){
+  if(insufficientMaterial()) return 0;
+  var s=0;
+  for(var i=0;i<64;i++){
+    if(!board[i]) continue;
+    var t=board[i].t, r=rowOf(i), c=colOf(i);
+    var v=VALUE[t]||0;
+    var table=PST[t];
+    if(table){
+      // 白方按原表；黑方上下镜像（行翻转）
+      v += board[i].c==='w' ? table[i] : table[(7-r)*8+c];
+    }
+    s += board[i].c==='b' ? v : -v;
+  }
+  // 王前兵盾：王周围一格内有己方兵则加分（以黑方为正）
+  for(var k=0;k<64;k++){
+    var p=board[k];
+    if(!p||p.t!=='K') continue;
+    var kr=rowOf(k), kc=colOf(k);
+    for(var dr=-1;dr<=1;dr++)for(var dc=-1;dc<=1;dc++){
+      if(!dr&&!dc) continue;
+      var rr=kr+dr, cc=kc+dc;
+      if(rr<0||rr>7||cc<0||cc>7) continue;
+      var q=board[rr*8+cc];
+      if(q&&q.c===p.c&&q.t==='P') s += p.c==='b' ? 12 : -12;
+    }
+  }
+  return s;
+}
+
+function moveOrderScore(m){
+  var piece=board[m.from], target=board[m.to];
+  var score=target?10*(VALUE[target.t]||0)-(VALUE[piece.t]||0)/10:0;
+  var table=PST[piece.t];
+  if(table){
+    score+=piece.c==='w'
+      ? table[m.to]-table[m.from]
+      : table[(7-rowOf(m.to))*8+colOf(m.to)]-table[(7-rowOf(m.from))*8+colOf(m.from)];
+  }
+  if(piece.t==='P'&&(rowOf(m.to)===0||rowOf(m.to)===7)) score+=VALUE[m.promotion||'Q'];
+  if(m.to===enPassantTarget&&piece.t==='P') score+=10*VALUE.P;
+  return score;
+}
+function sortMoves(moves){
+  moves.sort(function(a,b){ return moveOrderScore(b)-moveOrderScore(a); });
+  return moves;
+}
+
+// 静态搜索：未被将时只展开吃子/升变；被将时必须展开全部应将着法，不能“停着”估分
+function quiesce(depth, alpha, beta, side){
+  var opp=side==='b'?'w':'b';
+  var checked=inCheck(side);
+  if(!checked&&(insufficientMaterial()||halfmoveClock>=100)) return 0;
+  var stand=checked?null:evaluateBoard();
+  if(!checked){
+    if(side==='b'){
+      if(stand>=beta) return stand;
+      if(stand>alpha) alpha=stand;
+    } else {
+      if(stand<=alpha) return stand;
+      if(stand<beta) beta=stand;
+    }
+    if(depth<=0) return stand;
+  }
+  var moves=checked?allLegal(side):captureMoves(side);
+  if(checked&&!moves.length) return side==='b'?-MATE:MATE;
+  sortMoves(moves);
+  var best=checked?(side==='b'?-Infinity:Infinity):stand;
+  for(var i=0;i<moves.length;i++){
+    var rec=applyMove(moves[i].from,moves[i].to,false,moves[i].promotion);
+    var sc=quiesce(depth-1,alpha,beta,opp);
+    rollback(rec);
+    if(side==='b'){
+      if(sc>best) best=sc;
+      if(best>alpha) alpha=best;
+    } else {
+      if(sc<best) best=sc;
+      if(best<beta) beta=best;
+    }
+    if(alpha>=beta) break;
+  }
+  return best;
+}
+
+// 返回以黑方为正的分数；depth 为剩余层数，side 为当前行棋方
+function search(depth, alpha, beta, side){
+  var moves=allLegal(side);
+  if(!moves.length){
+    if(!inCheck(side)) return 0; // 逼和是和棋，不是将杀
+    return side==='b' ? -MATE-depth : MATE+depth;
+  }
+  if(insufficientMaterial()||halfmoveClock>=100) return 0;
+  if(depth<=0) return quiesce(4,alpha,beta,side);
+  sortMoves(moves);
+  var opp=side==='b'?'w':'b';
+  var best=side==='b'?-Infinity:Infinity;
+  for(var i=0;i<moves.length;i++){
+    var rec=applyMove(moves[i].from,moves[i].to,false,moves[i].promotion);
+    var sc=search(depth-1,alpha,beta,opp);
+    rollback(rec);
+    if(side==='b'){
+      if(sc>best) best=sc;
+      if(best>alpha) alpha=best;
+    } else {
+      if(sc<best) best=sc;
+      if(best<beta) beta=best;
+    }
+    if(alpha>=beta) break;
+  }
+  return best;
+}
+
+function aiMove(color){
+  var moves=allLegal(color);
+  if(!moves.length) return null;
+  var opp=color==='b'?'w':'b';
+  var DEPTH=3;
+  sortMoves(moves);
+  var best=null, bestScore=(color==='b'?-Infinity:Infinity);
+  var alpha=-Infinity, beta=Infinity;
+  for(var i=0;i<moves.length;i++){
+    var m=moves[i];
+    var rec=applyMove(m.from,m.to,false,m.promotion);
+    var sc=search(DEPTH-1,alpha,beta,opp);
+    // 若这一步会造成三次重复，按和棋估分，避免 AI 占优时无意识走进重复和棋
+    if(Math.abs(sc)<MATE/2&&positionHistory.length){
+      var key=positionKeyFor(opp), seen=0;
+      for(var j=0;j<positionHistory.length;j++) if(positionHistory[j]===key) seen++;
+      if(seen>=2) sc=0;
+    }
+    rollback(rec);
+    if(color==='b' ? sc>bestScore : sc<bestScore){
+      bestScore=sc; best=m;
+    }
+    if(color==='b') alpha=Math.max(alpha,bestScore); else beta=Math.min(beta,bestScore);
+  }
+  return best;
+}
+
+/* ---------- 交互 ---------- */
+// 视角进度 p∈[0,1]：0=白方视角，1=黑方视角（viewRot=180）
+function viewP(){
+  if(spinAnim) return Math.max(0, Math.min(1, spinAnim.cur));
+  return viewRot/180; // 0 或 1
+}
+
+// 逻辑格 (r,c) → 视觉坐标（左上角像素）；p 为视角进度
+function dispXY(r, c, p){
+  return { x:(c + (7-2*c)*p)*cell, y:(r + (7-2*r)*p)*cell };
+}
+
+function squareFromEvent(e){
+  var rect=canvas.getBoundingClientRect();
+  var x=(e.clientX-rect.left)/rect.width*8;
+  var y=(e.clientY-rect.top)/rect.height*8;
+  return squareFromXY(x,y);
+}
+
+// 视觉格坐标 → 逻辑格：先取整到视觉格索引，再做中心对称映射。
+// 注意：仿射公式只对整数格索引精确，对格中心半整数输入会越界导致整列点击失效。
+function squareFromXY(vx, vy){
+  var p=viewP();
+  var vc=Math.floor(vx), vr=Math.floor(vy);
+  if(vc<0||vc>7||vr<0||vr>7) return -1;
+  var cc=Math.round(vc + (7-2*vc)*p);
+  var rr=Math.round(vr + (7-2*vr)*p);
+  if(cc<0||cc>7||rr<0||rr>7) return -1;
+  return idx(rr,cc);
+}
+
+canvas.addEventListener('click',function(e){
+  if(!running||over) return;
+  if(spinAnim || pieceAnim) return; // 动画期间锁定输入，防止误点对方棋子
+  if(!humanTurn()) return;          // AI 思考中锁定
+  var sq=squareFromEvent(e);
+  if(sq<0) return;
+
+  if(selected>=0 && legalFor.indexOf(sq)>=0){
+    doPlayerMove(selected, sq);
+    return;
+  }
+  var p=board[sq];
+  if(p && p.c===turnColor){
+    selected=sq;
+    legalFor=legalMoves(sq);
+    draw();
+  } else {
+    selected=-1; legalFor=[]; draw();
+  }
+});
+
+// 真实对局落子统一入口：记录吃子、切换回合、记录局面键
+function executeMove(from,to,promotion){
+  var p=board[from];
+  if(!p||p.c!==turnColor) return null;
+  var rec=applyMove(from,to,true,promotion);
+  if(rec.captured){
+    if(p.c==='w') capW.push(rec.captured); else capB.push(rec.captured);
+  }
+  selected=-1; legalFor=[];
+  turnColor=p.c==='w'?'b':'w';
+  rec.gaveCheck=inCheck(turnColor);
+  positionHistory.push(positionKey());
+  updateHud();
+  return rec;
+}
+
+function doPlayerMove(from,to){
+  var piece=board[from];
+  if(piece&&piece.t==='P'&&(rowOf(to)===0||rowOf(to)===7)){
+    showPromotionPicker(from,to);
+    return;
+  }
+  if(!executeMove(from,to)) return;
+  // 终局判定与后续流程同步执行，不依赖动画回调（后台标签 rAF 会被节流）
+  afterMoveSettle();
+  animatePiece(from,to);
+}
+
+// 走子后：判定终局 + 双人对战自动旋转 / AI 应招
+function afterMoveSettle(){
+  if(checkGameEnd()) return;
+  if(mode==='pvp'){
+    spinBoard180();
+    return;
+  }
+  if(!humanTurn()){
+    var gen=gameGeneration, aiColor=turnColor;
+    if(aiMoveTimer) clearTimeout(aiMoveTimer);
+    aiMoveTimer=setTimeout(function(){
+      aiMoveTimer=null;
+      // 重开、悔棋或切换模式后，旧定时器不得再替新局面落子
+      if(gen!==gameGeneration||over||mode!=='ai'||turnColor!==aiColor||humanTurn()) return;
+      var m=aiMove(aiColor);
+      if(!m){ checkGameEnd(); return; }
+      executeMove(m.from,m.to,m.promotion);
+      checkGameEnd();
+      animatePiece(m.from,m.to);
+    },260);
+  }
+}
+
+function showPromotionPicker(from,to){
+  pendingPromotion={from:from,to:to};
+  var piece=board[from];
+  var t=window.GAME_I18N[window.currentLang]||window.GAME_I18N.en;
+  var labels={Q:t.queen,R:t.rook,B:t.bishop,N:t.knight};
+  document.getElementById('promotionTitle').textContent=t.promotion;
+  document.querySelectorAll('[data-promotion]').forEach(function(button){
+    var type=button.dataset.promotion;
+    button.innerHTML=GLYPH[piece.c][type]+'<small>'+labels[type]+'</small>';
+    button.setAttribute('aria-label',labels[type]);
+  });
+  var modal=document.getElementById('promotionModal');
+  modal.hidden=false;
+  requestAnimationFrame(function(){ modal.classList.add('open'); });
+}
+function hidePromotionPicker(){
+  pendingPromotion=null;
+  var modal=document.getElementById('promotionModal');
+  modal.classList.remove('open');
+  modal.hidden=true;
+}
+document.querySelectorAll('[data-promotion]').forEach(function(button){
+  button.addEventListener('click',function(){
+    if(!pendingPromotion) return;
+    var move=pendingPromotion;
+    hidePromotionPicker();
+    if(!executeMove(move.from,move.to,button.dataset.promotion)) return;
+    afterMoveSettle();
+    animatePiece(move.from,move.to);
+  });
+});
+document.getElementById('promotionModal').addEventListener('click',function(e){
+  if(e.target!==this) return;
+  hidePromotionPicker();
+  selected=-1; legalFor=[]; draw();
+});
+
+/* ---------- 动画 ---------- */
+function easeOutCubic(x){ return 1 - Math.pow(1-x,3); }
+
+// 棋子从 from 滑到 to（from 格此时已空，to 格已有子）
+function animatePiece(from, to, done){
+  pieceAnim={ from:from, to:to, t0:performance.now(), dur:240 };
+  requestAnimationFrame(function tick(){
+    if(!pieceAnim || pieceAnim.from!==from || pieceAnim.to!==to) return; // 被新动画接管
+    var k=(performance.now()-pieceAnim.t0)/pieceAnim.dur;
+    if(k>=1){ pieceAnim=null; draw(); if(done) done(); return; }
+    draw();
+    requestAnimationFrame(tick);
+  });
+}
+
+// 双人对战：棋盘方位 180° 交接（棋子滑向新视角位置，图标保持正立）
+function spinBoard180(){
+  if(spinAnim) return;
+  var fromP = viewP();
+  var toP = 1 - fromP; // 交接到对方视角
+  spinAnim={ cur:fromP, t0:performance.now(), dur:520 };
+  requestAnimationFrame(function tick(){
+    if(!spinAnim) return;
+    var k=(performance.now()-spinAnim.t0)/spinAnim.dur;
+    if(k>=1){
+      spinAnim=null; viewRot=(viewRot+180)%360; draw(); return;
+    }
+    spinAnim.cur=fromP+(toP-fromP)*easeOutCubic(k);
+    draw();
+    requestAnimationFrame(tick);
+  });
+}
+
+/* 终局结果页用图：抓取最后一帧整张棋盘，用户可看到最后棋子布局。
+   截图前暂时清掉棋子滑动动画，保证棋子落在最终格位；截完恢复动画状态。 */
+function buildFinalBoardImage(){
+  var t=window.GAME_I18N[window.currentLang]||window.GAME_I18N.en;
+  var savedAnim=pieceAnim;
+  pieceAnim=null;
+  try { draw(); } catch(e){}
+  var dataUrl='';
+  try { dataUrl=canvas.toDataURL('image/png'); } catch(e){ dataUrl=''; }
+  pieceAnim=savedAnim;
+  try { draw(); } catch(e){}
+  if(!dataUrl) return null;
+  var fig=document.createElement('figure');
+  fig.className='final-board-figure';
+  var img=document.createElement('img');
+  img.src=dataUrl;
+  img.alt=t.finalBoard||'Final board';
+  img.setAttribute('role','img');
+  fig.appendChild(img);
+  var cap=document.createElement('figcaption');
+  cap.textContent=t.finalBoard||'Final board';
+  fig.appendChild(cap);
+  return fig;
+}
+
+function checkGameEnd(){
+  var moves=allLegal(turnColor);
+  var t=window.GAME_I18N[window.currentLang]||window.GAME_I18N.en;
+  var checked=inCheck(turnColor);
+  var winner=null, outcome=null;
+  if(!moves.length){
+    winner=checked?(turnColor==='w'?'b':'w'):null;
+    outcome=winner?(winner==='w'?t.winWhite:t.winBlack):t.stalemate;
+  } else if(insufficientMaterial()||halfmoveClock>=100||repetitionCount()>=3){
+    outcome=t.draw||'Draw';
+  }
+  if(outcome){
+    over=true; running=false;
+    if(aiMoveTimer){ clearTimeout(aiMoveTimer); aiMoveTimer=null; }
+    var build=function(){
+      var tt=window.GAME_I18N[window.currentLang]||window.GAME_I18N.en;
+      var RD=window.RESULT_I18N||{}; var r=RD[window.currentLang]||RD.en||{gameOver:'Game over',score:'Score',draw:'Draw',youWin:'You win',computerWins:'Computer wins'};
+      var final=!winner?r.draw:(mode==='ai'?(winner===playerColor?r.youWin:r.computerWins):outcome);
+      var opts={
+        title:r.gameOver, primary:outcome,
+        scores:[{label:tt.white,value:capW.length,scoreLabel:r.score},{label:tt.black,value:capB.length,scoreLabel:r.score}],
+        final:final, restart:tt.restart
+      };
+      var boardImg=buildFinalBoardImage();
+      if(boardImg) opts.visual=boardImg;
+      opts.render=build;
+      return opts;
+    };
+    var result=build();
+    if(window.showResultScreen) window.showResultScreen(result); else showOverlay(t.over,result.primary);
+    return true;
+  }
+  if(checked) document.getElementById('hudMode').textContent=t.check;
+  return false;
+}
+
+function updateHud(){
+  var t=window.GAME_I18N[window.currentLang]||window.GAME_I18N.en;
+  document.getElementById('langBtn').textContent=window.currentLang==='zh'?'EN':'中';
+  var hudModeEl=document.getElementById('hudMode');
+  if(!over){
+    hudModeEl.textContent=inCheck(turnColor)?t.check:(mode==='ai'?(t.youAre+(playerColor==='w'?t.white:t.black)):t.modePvp);
+  }
+  document.getElementById('statW').textContent=capW.length;
+  document.getElementById('statB').textContent=capB.length;
+  // capW 是白方吃掉的黑子，capB 是黑方吃掉的白子，图标颜色应与被吃棋子一致
+  document.getElementById('capW').innerHTML=capW.map(function(x){ return '<span>'+GLYPH.b[x]+'</span>'; }).join('');
+  document.getElementById('capB').innerHTML=capB.map(function(x){ return '<span>'+GLYPH.w[x]+'</span>'; }).join('');
+}
+
+/* ---------- 渲染 ---------- */
+function resize(){
+  var avail=Math.min(document.querySelector('.shell').clientWidth-36, window.innerHeight*0.72, 560);
+  cell=Math.max(28,Math.floor(avail/8));
+  var size=cell*8;
+  var dpr=window.devicePixelRatio||1;
+  canvas.width=size*dpr; canvas.height=size*dpr;
+  canvas.style.width=size+'px'; canvas.style.height=size+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  draw();
+}
+
+function draw(){
+  var light=cssVar('--bg-raise')||'#e8e2d4';
+  var dark=document.documentElement.classList.contains('light')?'#cdc6b4':'#3a3a44';
+  var size=cell*8;
+  var dpr=window.devicePixelRatio||1;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,size*dpr,size*dpr);
+  ctx.scale(dpr,dpr);
+  var p=viewP(); // 视角进度：棋子滑向新视角位置，图标保持正立（不做画布旋转）
+  ctx.fillStyle=light; ctx.fillRect(0,0,size,size);
+
+  for(var r=0;r<8;r++){
+    for(var c=0;c<8;c++){
+      var d=dispXY(r,c,p);
+      var isDark=(r+c)%2===1;
+      ctx.fillStyle=isDark?dark:light;
+      ctx.fillRect(d.x,d.y,cell,cell);
+    }
+  }
+
+  // 高亮
+  if(selected>=0){
+    highlightSquare(selected,'rgba(212,175,55,.55)');
+  }
+  legalFor.forEach(function(to){
+    var pt=dispXY(rowOf(to),colOf(to),p);
+    var x=pt.x+cell/2, y=pt.y+cell/2;
+    if(board[to]){
+      ctx.strokeStyle='rgba(255,107,107,.85)';
+      ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(x,y,cell*0.4,0,Math.PI*2); ctx.stroke();
+    } else {
+      ctx.fillStyle='rgba(81,207,102,.65)';
+      ctx.beginPath(); ctx.arc(x,y,cell*0.16,0,Math.PI*2); ctx.fill();
+    }
+  });
+
+  // 棋子
+  for(var i=0;i<64;i++){
+    var p=board[i];
+    if(!p) continue;
+    // 滑动中的棋子：from 格已空，把 to 格的子画在插值位置
+    if(pieceAnim && i===pieceAnim.to){
+      drawPiece(i, pieceAnim.from);
+      continue;
+    }
+    drawPiece(i, -1);
+  }
+
+  // 将军标记：被将军一方的王加红色光晕（视角坐标换算，勿用裸 (r,c)*cell）
+  ['w','b'].forEach(function(col){
+    if(!inCheck(col)) return;
+    var k=findKing(col);
+    if(k<0) return;
+    var kd=dispXY(rowOf(k),colOf(k),viewP());
+    var kx=kd.x+cell/2, ky=kd.y+cell/2;
+    var grad=ctx.createRadialGradient(kx,ky,cell*0.2,kx,ky,cell*0.62);
+    grad.addColorStop(0,'rgba(224,49,49,.5)');
+    grad.addColorStop(1,'rgba(224,49,49,0)');
+    ctx.fillStyle=grad;
+    ctx.fillRect(kd.x-cell*0.15,kd.y-cell*0.15,cell*1.3,cell*1.3);
+    ctx.strokeStyle='rgba(224,49,49,.9)';
+    ctx.lineWidth=3;
+    ctx.strokeRect(kd.x+2,kd.y+2,cell-4,cell-4);
+  });
+}
+
+// 画单个棋子；slideFrom>=0 时按动画进度从 slideFrom 插值滑向自身格
+function drawPiece(i, slideFrom){
+  var p=board[i];
+  var rr=rowOf(i), cc=colOf(i);
+  var vp=viewP();
+  var d;
+  if(slideFrom>=0 && pieceAnim){
+    var k=easeOutCubic(Math.min(1,(performance.now()-pieceAnim.t0)/pieceAnim.dur));
+    var fr=rowOf(slideFrom), fc=colOf(slideFrom);
+    // 先在逻辑坐标插值，再映射到当前视角视觉位
+    var lr=fr+(rr-fr)*k, lc=fc+(cc-fc)*k;
+    d={ x:(lc + (7-2*lc)*vp)*cell, y:(lr + (7-2*lr)*vp)*cell };
+  } else {
+    d=dispXY(rr,cc,vp);
+  }
+  ctx.font=Math.floor(cell*0.72)+'px "Apple Symbols","Segoe UI Symbol","DejaVu Sans",serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.lineJoin='round';
+  var g=GLYPH[p.c][p.t];
+  var tx=d.x+cell/2, ty=d.y+cell/2+cell*0.03;
+  // 深色模式：白棋实心白、黑棋实心黑，轮廓靠对比色描边显现；浅色模式维持原样
+  var light=document.documentElement.classList.contains('light');
+  if(p.c==='w'){
+    ctx.lineWidth=Math.max(2,cell*0.05);
+    ctx.strokeStyle = light ? 'rgba(20,18,12,.85)' : '#ffffff';
+    ctx.strokeText(g,tx,ty);
+    ctx.fillStyle='#ffffff'; ctx.fillText(g,tx,ty);
+  } else {
+    // 黑棋实心黑体 + 白色细描边显现轮廓（Unicode 黑字形本身带内部细节线条）
+    ctx.lineWidth=Math.max(2,cell*0.045);
+    ctx.strokeStyle = light ? 'rgba(255,255,255,.55)' : '#ffffff';
+    ctx.strokeText(g,tx,ty);
+    ctx.fillStyle='#16161c'; ctx.fillText(g,tx,ty);
+  }
+}
+
+function highlightSquare(i,color){
+  var d=dispXY(rowOf(i),colOf(i),viewP());
+  ctx.fillStyle=color;
+  ctx.fillRect(d.x,d.y,cell,cell);
+}
+
+/* ---------- 流程 ---------- */
+// AI 先行首着：定时器在后台标签会被浏览器节流，focus/visibilitychange 补走；aiFirstMoved 幂等防重复
+var aiFirstMoved=false, aiFirstTimer=null;
+function bootAiFirst(){
+  if(aiFirstMoved || mode!=='ai' || playerColor!=='b') return;
+  if(!running || over || humanTurn()) return;
+  aiFirstMoved=true;
+  if(aiFirstTimer){ clearTimeout(aiFirstTimer); aiFirstTimer=null; }
+  afterMoveSettle();
+}
+function start(){
+  gameGeneration++;
+  hidePromotionPicker();
+  if(aiMoveTimer){ clearTimeout(aiMoveTimer); aiMoveTimer=null; }
+  if(aiFirstTimer){ clearTimeout(aiFirstTimer); aiFirstTimer=null; }
+  newBoard(); running=true; over=false;
+  turnColor='w';   // 白方永远先走；先后手只决定玩家执哪色
+  pieceAnim=null; spinAnim=null; viewRot = (mode==='ai' && playerColor==='b') ? 180 : 0;
+  hideOverlay(); updateHud(); draw();
+  aiFirstMoved=false;
+  if(mode==='ai' && playerColor==='b'){
+    if(aiFirstTimer) clearTimeout(aiFirstTimer);
+    aiFirstTimer=setTimeout(bootAiFirst, 350);
+  }
+}
+
+function showOverlay(title,text){
+  var ov=document.getElementById('overlay');
+  document.getElementById('ovTitle').textContent=title;
+  document.getElementById('ovText').textContent=text;
+  document.getElementById('ovBtn').textContent=(window.GAME_I18N[window.currentLang]||window.GAME_I18N.en).restart;
+  /* 必须同时清掉 inline display：HTML 标签上写了 style="display:none"，
+     只移除 hidden 属性会被 inline 样式压住导致浮层永远不可见 */
+  ov.hidden=false; ov.style.display='flex';
+}
+function hideOverlay(){ if(window.clearGameResultUI) window.clearGameResultUI(); var ov=document.getElementById('overlay'); ov.hidden=true; ov.style.display='none'; }
+
+document.getElementById('ovBtn').addEventListener('click',start);
+document.getElementById('restartBtnSet').addEventListener('click',function(){ closeSettings(); syncSettingsBtn(); start(); });
+/* 触摸按压反馈：iOS Safari 对 button 的 :active 不可靠，touchstart/touchend/cancel 挂 .press 类兜底 */
+['restartBtnSet','undoBtnSet'].forEach(function(id){
+  var b=document.getElementById(id);
+  b.addEventListener('touchstart',function(){ b.classList.add('press'); },{passive:true});
+  b.addEventListener('touchend',function(){ b.classList.remove('press'); },{passive:true});
+  b.addEventListener('touchcancel',function(){ b.classList.remove('press'); },{passive:true});
+});
+document.getElementById('undoBtnSet').addEventListener('click',function(){
+  closeSettings(); syncSettingsBtn();
+  if(!moveHistory.length) return;
+  var aiColor=playerColor==='w'?'b':'w';
+  // 玩家执黑且只有 AI 的开局一步时，悔棋只会让 AI 重走同一步，直接忽略
+  if(mode==='ai'&&playerColor==='b'&&moveHistory.length===1&&moveHistory[0].color===aiColor) return;
+  gameGeneration++;
+  hidePromotionPicker();
+  if(aiMoveTimer){ clearTimeout(aiMoveTimer); aiMoveTimer=null; }
+  if(aiFirstTimer){ clearTimeout(aiFirstTimer); aiFirstTimer=null; }
+  pieceAnim=null; spinAnim=null;
+  if(mode==='ai'){
+    // 回退到玩家回合：先撤 AI 末步（如有），再撤玩家一步（如有）
+    var last=moveHistory[moveHistory.length-1], undone=0;
+    if(last&&last.color===aiColor){ undoMove(); undone++; }
+    last=moveHistory[moveHistory.length-1];
+    if(last&&last.color===playerColor){ undoMove(); undone++; }
+    if(!undone) return;
+    turnColor=playerColor;
+    viewRot=playerColor==='b'?180:0;
+  } else {
+    var rec=undoMove();
+    if(!rec) return;
+    turnColor=rec.color;
+    viewRot=turnColor==='b'?180:0;
+  }
+  over=false; running=true; hideOverlay();
+  selected=-1; legalFor=[]; updateHud(); draw();
+});
+
+document.querySelectorAll('[data-first]').forEach(function(b){
+  b.addEventListener('click',function(){
+    if(playerColor===b.dataset.first) return;
+    playerColor=b.dataset.first; syncModeUI(); savePrefs(); start();
+  });
+});
+
+document.querySelectorAll('[data-mode]').forEach(function(b){
+  b.addEventListener('click',function(){
+    if(mode===b.dataset.mode) return;
+    document.querySelectorAll('[data-mode]').forEach(function(x){ x.classList.remove('active'); });
+    b.classList.add('active'); mode=b.dataset.mode; savePrefs(); start();
+  });
+});
+
+/* ---------- 设置弹窗 ---------- */
+function syncModeUI(){
+  document.querySelectorAll('[data-mode]').forEach(function(x){
+    x.classList.toggle('active', x.dataset.mode===mode);
+  });
+  document.querySelectorAll('[data-first]').forEach(function(x){
+    x.classList.toggle('active', x.dataset.first===playerColor);
+  });
+}
+var _modalTimer=null;
+/* 顶栏齿轮按钮：弹窗开→关、关→开 切换 */
+function toggleSettings(){
+  var m=document.getElementById('settingsModal');
+  if(m.hidden){ openSettings(); } else { closeSettings(); }
+  syncSettingsBtn();
+}
+/* 齿轮高亮与弹窗状态同步（遮罩/✕/Esc 关闭时也要取消高亮） */
+function syncSettingsBtn(){
+  var b=document.getElementById('settingsBtn');
+  var m=document.getElementById('settingsModal');
+  var isOpen=!m.hidden && !m.classList.contains('closing');
+  if(b) b.classList.toggle('active', isOpen);
+}
+function openSettings(){
+  syncModeUI();
+  var m=document.getElementById('settingsModal');
+  if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+  m.classList.remove('closing');
+  if(!m.hidden && m.classList.contains('open')) return; // 已完全打开
+  m.hidden=false;
+  void m.offsetWidth;            // 强制重排，确保初始态生效、入场过渡不被跳过
+  requestAnimationFrame(function(){ m.classList.add('open'); });
+}
+function closeSettings(){
+  var m=document.getElementById('settingsModal');
+  if(m.hidden || m.classList.contains('closing')) return;
+  m.classList.remove('open');
+  m.classList.add('closing');
+  syncSettingsBtn();
+  var done=function(){
+    if(_modalTimer){ clearTimeout(_modalTimer); _modalTimer=null; }
+    m.classList.remove('closing'); m.hidden=true;
+  };
+  m.addEventListener('transitionend', function h(ev){
+    if(ev.target!==m) return;
+    m.removeEventListener('transitionend', h); done();
+  });
+  _modalTimer=setTimeout(done, 300);   // 兜底：过渡事件缺失也能收起
+}
+document.getElementById('settingsModal').addEventListener('click',function(e){
+  if(e.target===this){ closeSettings(); syncSettingsBtn(); }
+});
+window.addEventListener('keydown',function(e){
+  if(e.key!=='Escape') return;
+  if(pendingPromotion){ hidePromotionPicker(); selected=-1; legalFor=[]; draw(); return; }
+  if(!document.getElementById('settingsModal').hidden){ closeSettings(); syncSettingsBtn(); }
+});
+
+window.onLangChange=function(){ updateHud(); };
+window.onThemeChange=function(){ draw(); };
+
+newBoard(); running=true; resize();
+if(mode==='ai' && playerColor==='b'){ viewRot=180; draw(); aiFirstTimer=setTimeout(bootAiFirst, 350); document.addEventListener('visibilitychange',function(){ if(!document.hidden) bootAiFirst(); }); window.addEventListener('focus',bootAiFirst); }
+window.addEventListener('resize',resize);
+if(window.visualViewport){ window.visualViewport.addEventListener('resize',resize); }
+// arcade.js 在其后才加载，currentLang 初始化完成前不能刷 HUD
+window.addEventListener('DOMContentLoaded', updateHud);
+</script>
+<script src="arcade.js?v=20261212c"></script>
+</body>
+</html>
