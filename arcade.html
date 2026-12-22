@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0b0b">
+  <title>Arcade | Yongjian Wang</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background-color: #0b0b0b; color: #f4f4f4; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+
+    /* 导航栏基础样式（与全站一致） */
+    nav {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 1.2rem 5%; background: #0b0b0b;
+      position: fixed; width: 100%; top: 0; z-index: 100; border-bottom: 1px solid #333;
+    }
+    .logo { font-size: 1.4rem; letter-spacing: 3px; font-weight: bold; color: #fff; text-transform: uppercase; text-decoration: none; white-space: nowrap; }
+
+    .nav-right-container { display: flex; align-items: center; gap: 2.5rem; }
+
+    .nav-links { display: flex; gap: 2rem; align-items: center; }
+    .nav-links a,
+    .nav-links a:hover,
+    .nav-links a.active,
+    .nav-links a.active:hover { color: #ffffff !important; text-decoration: none !important; letter-spacing: 2px; font-size: 0.9rem; white-space: nowrap; }
+
+    .nav-ctrl-group { display: flex; align-items: center; gap: 8px; }
+    .nav-divider { width: 1px; height: 18px; background: #555; }
+    html.light .nav-divider { background: #c2bdb2; }
+
+    .lang-btn, .theme-btn {
+      height: 30px; padding: 0 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; background: transparent; border-radius: 0;
+      color: #fff; cursor: pointer; font-size: 0.8rem; letter-spacing: 1px;
+      transition: color 0.3s; white-space: nowrap;
+    }
+    .theme-btn svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* Apple 官网精细化汉堡包按钮 */
+    .menu-toggle {
+      display: none; position: relative;
+      width: 18px; height: 18px;
+      background: transparent; border: none; cursor: pointer; padding: 0; z-index: 101;
+    }
+    .menu-toggle .bar {
+      position: absolute; left: 0;
+      width: 100%; height: 2px;
+      background-color: #e5e5e5; border-radius: 1px;
+      transition: transform 0.35s cubic-bezier(0.52, 0.16, 0.52, 0.84), top 0.35s cubic-bezier(0.52, 0.16, 0.52, 0.84);
+    }
+    .menu-toggle .bar:nth-child(1) { top: 4px; }
+    .menu-toggle .bar:nth-child(2) { top: 12px; }
+    .menu-toggle.active .bar:nth-child(1) { top: 8px; transform: rotate(45deg); }
+    .menu-toggle.active .bar:nth-child(2) { top: 8px; transform: rotate(-45deg); }
+
+    /* ===== 街机页主体 ===== */
+    .arcade-container { padding: 130px 5% 70px 5%; max-width: 1200px; margin: 0 auto; }
+
+    .arcade-head { text-align: center; margin-bottom: 3.2rem; }
+    .arcade-title {
+      font-size: 2.2rem; letter-spacing: 6px; text-transform: uppercase;
+      color: #d4af37; font-weight: 800; margin-bottom: 1rem;
+    }
+    .arcade-subtitle { color: #8b8b8b; font-size: 0.95rem; letter-spacing: 1px; line-height: 1.7; }
+    html.light .arcade-subtitle { color: #6b6b6b; }
+
+    /* 游戏卡片网格 */
+    .game-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 22px;
+    }
+    .game-card {
+      position: relative;
+      display: flex; flex-direction: column;
+      background: #111;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 26px 22px 22px 22px;
+      min-height: 190px;
+      cursor: pointer;
+      transition: border-color 0.3s, transform 0.3s, background 0.3s;
+    }
+    .game-card:hover { border-color: #d4af37; transform: translateY(-3px); }
+    html.light .game-card { background: #fff; }
+
+    .game-icon {
+      width: 34px; height: 34px; margin-bottom: 16px;
+      stroke: #d4af37; fill: none; stroke-width: 1.7;
+      stroke-linecap: round; stroke-linejoin: round;
+    }
+    .game-name { font-size: 1.05rem; font-weight: 700; letter-spacing: 1.2px; margin-bottom: 8px; color: #f4f4f4; }
+    html.light .game-name { color: #17171a; }
+    .game-desc { font-size: 0.85rem; line-height: 1.6; color: #8b8b8b; flex: 1; }
+    html.light .game-desc { color: #6b6b6b; }
+
+    .game-status {
+      display: inline-block; margin-top: 16px; align-self: flex-start;
+      font-size: 0.68rem; letter-spacing: 1.4px; text-transform: uppercase;
+      color: #d4af37; border: 1px solid rgba(212, 175, 55, 0.45);
+      border-radius: 999px; padding: 4px 10px;
+    }
+
+    /* 已上线游戏：状态用渐变色（悬停边框由 .game-card:hover 统一提供） */
+    .game-card.playable .game-status {
+      color: #17130a; font-weight: 700;
+      background: linear-gradient(135deg, #d4af37, #ffa94d);
+      border-color: transparent;
+    }
+
+    /* 外部网站跳转确认弹窗 */
+    .ext-mask {
+      position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, .62); backdrop-filter: blur(3px); padding: 24px;
+      opacity: 1; visibility: visible;
+      transition: opacity .28s ease, visibility .28s ease;
+    }
+    .ext-mask[hidden] { display: flex; opacity: 0; visibility: hidden; pointer-events: none; }
+    .ext-modal {
+      position: relative; width: min(520px, 100%);
+      background: #1c1c1c; border: 1px solid #3a3a3a; border-radius: 14px;
+      padding: 26px 28px 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+      transform: translateY(0) scale(1); opacity: 1;
+      transition: transform .28s cubic-bezier(.16, 1, .3, 1), opacity .24s ease;
+    }
+    .ext-mask[hidden] .ext-modal { transform: translateY(20px) scale(.97); opacity: 0; }
+    html.light .ext-modal { background: #ffffff; border-color: #ddd8cf; box-shadow: 0 24px 60px rgba(0, 0, 0, .18); }
+    .ext-close {
+      position: absolute; top: 14px; right: 16px; background: transparent; border: none; cursor: pointer;
+      color: #8b8b8b; font-size: 1rem; line-height: 1; padding: 4px; transition: color .2s;
+    }
+    .ext-close:hover { color: #f4f4f4; }
+    html.light .ext-close:hover { color: #17171a; }
+    .ext-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .ext-head svg {
+      width: 26px; height: 26px; stroke: #d4af37; fill: none; stroke-width: 1.7;
+      stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+    }
+    .ext-head h4 { font-size: 1.15rem; font-weight: 700; letter-spacing: .6px; color: #f4f4f4; }
+    html.light .ext-head h4 { color: #17171a; }
+    .ext-desc { font-size: .9rem; line-height: 1.7; color: #a8a8a8; margin-bottom: 20px; }
+    html.light .ext-desc { color: #5c5c5c; }
+    .ext-actions { display: flex; justify-content: flex-end; }
+    .ext-visit {
+      background: linear-gradient(135deg, #d4af37, #ffa94d); border: none; border-radius: 8px; cursor: pointer;
+      color: #17130a; font-weight: 700; padding: 10px 22px; font-size: .9rem; transition: filter .2s, transform .15s;
+    }
+    .ext-visit:hover { filter: brightness(1.08); }
+    .ext-visit:active { transform: scale(.97); }
+
+    /* 轻提示 */
+    .toast {
+      position: fixed; left: 50%; bottom: 48px; transform: translate(-50%, 16px);
+      background: #1c1c1c; color: #f4f4f4; border: 1px solid #3a3a3a;
+      padding: 12px 22px; border-radius: 999px; font-size: 0.84rem; letter-spacing: 0.6px;
+      opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; z-index: 500;
+      white-space: nowrap; max-width: 88vw; overflow: hidden; text-overflow: ellipsis;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    html.light .toast { background: #ffffff; color: #17171a; border-color: #ddd8cf; }
+
+    /* 📱 手机端 / 窄屏 */
+    @media (max-width: 1024px) {
+      nav { padding: 1.1rem 6%; }
+      .logo { font-size: 1.1rem; letter-spacing: 2px; }
+      .nav-right-container { gap: 16px; }
+      .menu-toggle { display: block; }
+
+      .nav-links {
+        position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+        background-color: #0b0b0b;
+        flex-direction: column; align-items: flex-start; justify-content: flex-start;
+        padding: 100px 10% 40px 10%; gap: 24px;
+        visibility: hidden; pointer-events: none;
+        opacity: 0;
+        transition: opacity 0s linear 0.45s, visibility 0s linear 0.45s;
+        will-change: opacity;
+        z-index: 99;
+      }
+      .nav-links.active {
+        opacity: 1; visibility: visible; pointer-events: auto;
+        transition: opacity 0.1s ease-out, visibility 0s linear 0s;
+      }
+      .nav-links.closing {
+        opacity: 0; visibility: hidden;
+        transition: opacity 0.25s cubic-bezier(0.4, 0, 1, 1), visibility 0s linear 0.25s;
+      }
+      .nav-links a,
+      .nav-links a:hover,
+      .nav-links a.active,
+      .nav-links a.active:hover {
+        font-size: 1.65rem; font-weight: 600; letter-spacing: 1.5px;
+        color: #ffffff !important; text-decoration: none !important;
+        width: 100%; display: block; padding: 4px 0;
+      }
+      .nav-links a {
+        opacity: 0; transform: translateY(40px);
+        transition: opacity 0.35s cubic-bezier(0.25, 0.1, 0.25, 1), transform 0.35s cubic-bezier(0.25, 0.1, 0.25, 1);
+        will-change: opacity, transform;
+      }
+      .nav-links.active a { opacity: 1; transform: translateY(0); }
+      .nav-links.active a:nth-child(1) { transition-delay: 0.04s; }
+      .nav-links.active a:nth-child(2) { transition-delay: 0.10s; }
+      .nav-links.active a:nth-child(3) { transition-delay: 0.16s; }
+      .nav-links.active a:nth-child(4) { transition-delay: 0.22s; }
+      .nav-links.closing a { opacity: 0; transform: translateY(-10px); transition-delay: 0s; }
+
+      .arcade-container { padding: 105px 6% 55px 6%; }
+      .arcade-head { margin-bottom: 2.2rem; }
+      .arcade-title { font-size: 1.6rem; letter-spacing: 3px; }
+      .arcade-subtitle { font-size: 0.88rem; }
+      .game-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .game-card { padding: 18px 14px 16px 14px; min-height: 160px; }
+      .game-icon { width: 26px; height: 26px; margin-bottom: 12px; }
+      .game-name { font-size: 0.98rem; font-weight: 700; letter-spacing: 0.5px; margin-bottom: 10px; }
+      .game-desc { font-size: 0.76rem; line-height: 1.5; }
+      .game-status { font-size: 0.6rem; padding: 3px 8px; letter-spacing: 1px; }
+    }
+
+    @media (max-width: 480px) {
+      .game-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ===== 浅色主题 ===== */
+    html { color-scheme: dark; }
+    html.light { color-scheme: light; }
+    html.light body { background-color: #f7f6f3; color: #26262a; }
+    html.light nav { background: #ffffff; border-bottom-color: #ddd8cf; }
+    html.light .logo { color: #17171a; }
+    html.light .nav-links a,
+    html.light .nav-links a:hover,
+    html.light .nav-links a.active,
+    html.light .nav-links a.active:hover { color: #000000 !important; text-decoration: none !important; }
+    html.light .lang-btn, html.light .theme-btn { color: #17171a; }
+    html.light .menu-toggle .bar { background-color: #3a3a3e; }
+    @media (max-width: 1024px) {
+      html.light .nav-links { background-color: #f7f6f3 !important; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="index.html" class="logo">YONGJIAN WANG</a>
+
+    <div class="nav-right-container">
+      <div class="nav-ctrl-group">
+        <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" aria-label="Toggle theme">
+          <svg id="theme-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        </button>
+        <span class="nav-divider" aria-hidden="true"></span>
+        <button class="lang-btn" onclick="toggleLanguage()" id="lang-btn">中</button>
+      </div>
+
+      <div class="nav-links" id="navLinks">
+        <a href="arcade.html" class="active" id="nav-arcade">Arcade</a>
+        <a href="gallery.html" id="nav-gallery">Gallery</a>
+        <a href="utility.html" id="nav-utility">Utility</a>
+        <a href="nav.html" id="nav-nav">Navigation</a>
+      </div>
+
+      <button class="menu-toggle" id="menuToggle" aria-label="Toggle Menu">
+        <span class="bar"></span>
+        <span class="bar"></span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="arcade-container">
+    <div class="arcade-head">
+      <h2 class="arcade-title" id="arcade-title">Arcade</h2>
+      <p class="arcade-subtitle" id="arcade-subtitle">Select Your Game</p>
+    </div>
+
+    <div class="game-grid" id="gameGrid"></div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- 外部网站跳转确认弹窗 -->
+  <div class="ext-mask" id="extModal" hidden>
+    <div class="ext-modal" role="dialog" aria-modal="true" aria-labelledby="extTitle">
+      <button class="ext-close" onclick="closeExternalModal()" aria-label="Close">&#10005;</button>
+      <div class="ext-head">
+        <svg id="extIcon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        <h4 id="extTitle">White House Arcade</h4>
+      </div>
+      <p class="ext-desc" id="extDesc"></p>
+      <div class="ext-actions">
+        <button class="ext-visit" id="extVisitBtn">Visit</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 菜单展开/收起动画
+    const menuToggle = document.getElementById('menuToggle');
+    const navLinks = document.getElementById('navLinks');
+    menuToggle.addEventListener('click', () => {
+      if (navLinks.classList.contains('active')) {
+        navLinks.classList.add('closing');
+        navLinks.classList.remove('active');
+        menuToggle.classList.remove('active');
+        setTimeout(() => navLinks.classList.remove('closing'), 300);
+      } else {
+        navLinks.classList.remove('closing');
+        navLinks.classList.add('active');
+        menuToggle.classList.add('active');
+      }
+    });
+
+    // 游戏清单：新增游戏时在此追加一项即可，页面会自动渲染卡片
+    // href 为空表示尚未开发，卡片会显示“开发中”
+    const GAMES = [
+      {
+        id: 'snake', icon: 'snake', href: 'snake.html',
+        title: { en: 'Snake', zh: '贪吃蛇' },
+        desc: { en: 'Eat, grow longer, and never bite your own tail.', zh: '吃掉方块不断变长，别咬到自己的尾巴。' }
+      },
+      {
+        id: 'jump', icon: 'jump', href: 'jump.html',
+        title: { en: 'Jump & Jump', zh: '跳一跳' },
+        desc: { en: 'Hold to charge, release to leap from block to block.', zh: '按住蓄力、松开起跳，从一个方块跳到下一个方块。' }
+      },
+      {
+        id: 'chess', icon: 'chess', href: 'chess.html',
+        title: { en: 'Chess', zh: '国际象棋' },
+        desc: { en: 'The classic 64-square duel of kings, queens and pawns.', zh: '64 格棋盘上的经典对决，王、后与兵各就其位。' }
+      },
+      {
+        id: 'xiangqi', icon: 'xiangqi', href: 'xiangqi.html',
+        title: { en: 'Chinese Chess', zh: '中国象棋' },
+        desc: { en: 'Cross the river, chase the general, end with checkmate.', zh: '过河布局，将军追杀，直到绝杀一局。' }
+      },
+      {
+        id: 'gomoku', icon: 'gomoku', href: 'gomoku.html',
+        title: { en: 'Gomoku', zh: '五子棋' },
+        desc: { en: 'Place stones, connect five in a row, win the board.', zh: '落子黑白之间，先连成五子者胜。' }
+      },
+      {
+        id: 'wh-arcade', icon: 'external', external: 'https://www.whitehouse.gov/arcade/',
+        title: { en: 'White House Arcade', zh: '白宫街机' },
+        desc: {
+          en: 'The official White House arcade collection — classic browser games on an external site.',
+          zh: '白宫官方街机合集，经典网页游戏集合，属于外部网站。'
+        }
+      }
+    ];
+
+    // 统一的线稿图标
+    const ICONS = {
+      grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
+      alien: '<path d="M12 3c4 0 7 3 7 7 0 4-3 8-7 11-4-3-7-7-7-11 0-4 3-7 7-7z"/><path d="M9 9h.01M15 9h.01"/>',
+      circle: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>',
+      jump: '<path d="M3 19h6v-4h6v-4h6"/><circle cx="8.5" cy="7" r="2.2"/><path d="M8.5 9.2v4M8.5 13.2l2.4 1.6M8.5 13.2L6 15"/>',
+      snake: '<path d="M20 5H9a3.5 3.5 0 0 0 0 7h6a3.5 3.5 0 0 1 0 7H4"/><circle cx="20" cy="5" r="1.6"/>',
+      chess: '<path d="M12 3.2a2.6 2.6 0 0 1 2.6 2.6c0 .9-.5 1.7-1.2 2.2h-2.8A2.6 2.6 0 0 1 9.4 5.8 2.6 2.6 0 0 1 12 3.2z"/><path d="M8.2 12.4a3.8 3.8 0 0 1 7.6 0v.6h-7.6z"/><path d="M6.8 15.4h10.4l1.6 4.6H5.2z"/>',
+      xiangqi: '<circle cx="12" cy="12" r="9"/><rect x="8.6" y="9.4" width="6.8" height="5.2" rx="0.6"/><path d="M12 7.2v9.6"/>',
+      gomoku: '<circle cx="9" cy="9" r="4.2"/><circle cx="15" cy="15" r="4.2"/>',
+      external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>'
+    };
+
+    let currentLang = 'en';
+
+    const i18n = {
+      en: {
+        navArcade: 'Arcade', navGallery: 'Gallery', navUtility: 'Utility', navNav: 'Navigation', langBtn: '中',
+        title: 'Arcade',
+        subtitle: 'Select Your Game',
+        status: 'In development', play: 'Play now', visit: 'Visit',
+        extTitle: 'External Website', extNote: 'This link takes you to an external website outside this arcade. You are leaving the site.',
+        intNote: 'You are about to jump into this game. Continue?', playGo: 'Play now',
+        toast: 'This game is still in development. Please check back soon.'
+      },
+      zh: {
+        navArcade: '街机游戏', navGallery: '照片画廊', navUtility: '实用工具', navNav: '网址导航', langBtn: 'EN',
+        title: '街机游戏',
+        subtitle: '选择你的游戏',
+        status: '开发中', play: '进入游戏', visit: '前往访问',
+        extTitle: '外部网站', extNote: '这个链接会离开本站，跳转到外部网站。确认后再继续访问。',
+        intNote: '即将跳转到这款游戏，确认进入游戏？', playGo: '进入游戏',
+        toast: '这款游戏还在开发中，敬请期待。'
+      }
+    };
+
+    // 渲染游戏卡片
+    function renderGames() {
+      const grid = document.getElementById('gameGrid');
+      const t = i18n[currentLang];
+      grid.innerHTML = GAMES.map((g) => `
+        <article class="game-card${g.href || g.external ? ' playable' : ''}" data-id="${g.id}" data-icon="${g.icon}" data-href="${g.href || ''}" data-external="${g.external || ''}" tabindex="0" role="button" aria-label="${g.title[currentLang]}">
+          <svg class="game-icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[g.icon] || ICONS.grid}</svg>
+          <h3 class="game-name">${g.title[currentLang]}</h3>
+          <p class="game-desc">${g.desc[currentLang]}</p>
+          <span class="game-status">${g.external ? t.visit : (g.href ? t.play : t.status)}</span>
+        </article>
+      `).join('');
+
+      // 所有游戏：点击先弹跳转确认弹窗，用户点「进入游戏」后才跳转；未上线的给出轻提示
+      grid.querySelectorAll('.game-card').forEach((card) => {
+        const go = () => {
+          const ext = card.dataset.external;
+          const href = card.dataset.href;
+          if (ext || href) {
+            openExternalModal(card.querySelector('.game-name').innerText, card.querySelector('.game-desc').innerText, ext || href, card.dataset.icon);
+            return;
+          }
+          showToast();
+        };
+        card.addEventListener('click', go);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+        });
+      });
+    }
+
+    /* ===== 跳转确认弹窗（站内游戏与外部网站统一走此流程） ===== */
+    function openExternalModal(title, desc, url, iconKey) {
+      const t = i18n[currentLang];
+      const external = /^https?:\/\//.test(url);
+      document.getElementById('extTitle').innerText = title;
+      // 弹窗图标与对应板块卡片图标保持一致
+      document.getElementById('extIcon').innerHTML = ICONS[iconKey] || ICONS.grid;
+      document.getElementById('extDesc').innerText = external
+        ? desc + ' ' + t.extNote
+        : desc + ' ' + t.intNote;
+      document.getElementById('extVisitBtn').innerText = external ? t.visit : t.playGo;
+      const visit = document.getElementById('extVisitBtn');
+      visit.onclick = () => {
+        closeExternalModal();
+        if (external) window.open(url, '_blank', 'noopener');
+        else window.location.href = url;
+      };
+      const mask = document.getElementById('extModal');
+      mask.hidden = false;
+    }
+    function closeExternalModal() { document.getElementById('extModal').hidden = true; }
+    document.getElementById('extModal').addEventListener('click', function(e){ if (e.target === this) closeExternalModal(); });
+    window.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeExternalModal(); });
+
+    // 轻提示（同一时刻只显示一个）
+    let toastTimer = null;
+    function showToast() {
+      const el = document.getElementById('toast');
+      el.innerText = i18n[currentLang].toast;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function applyLanguage() {
+      const t = i18n[currentLang];
+      document.getElementById('nav-arcade').innerText = t.navArcade;
+      document.getElementById('nav-gallery').innerText = t.navGallery;
+      document.getElementById('nav-utility').innerText = t.navUtility;
+      document.getElementById('nav-nav').innerText = t.navNav;
+      document.getElementById('lang-btn').innerText = t.langBtn;
+      document.getElementById('arcade-title').innerText = t.title;
+      document.getElementById('arcade-subtitle').innerText = t.subtitle;
+      document.title = t.title + ' | Yongjian Wang';
+      renderGames();
+    }
+
+    function toggleLanguage() {
+      currentLang = currentLang === 'en' ? 'zh' : 'en';
+      applyLanguage();
+    }
+
+    /* ===== 深浅色主题：与全站共用 yw_calc_theme 键，默认跟随系统 ===== */
+    const THEME_SUN = '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>';
+    const THEME_MOON = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>';
+    function siteTheme() {
+      let saved = null;
+      try { saved = localStorage.getItem('yw_calc_theme'); } catch (e) { /* 忽略 */ }
+      if (saved === 'light' || saved === 'dark') return saved;
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+    function applySiteTheme(mode) {
+      document.documentElement.classList.toggle('light', mode === 'light');
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.innerHTML = (mode === 'light') ? THEME_MOON : THEME_SUN;
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', mode === 'light' ? '#f7f6f3' : '#0b0b0b');
+    }
+    function toggleTheme() {
+      const next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+      try { localStorage.setItem('yw_calc_theme', next); } catch (e) { /* 忽略 */ }
+      applySiteTheme(next);
+    }
+
+    applySiteTheme(siteTheme());
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+        let saved = null;
+        try { saved = localStorage.getItem('yw_calc_theme'); } catch (err) { /* 忽略 */ }
+        if (saved !== 'light' && saved !== 'dark') applySiteTheme(e.matches ? 'light' : 'dark');
+      });
+    }
+
+    applyLanguage();
+  </script>
+</body>
+</html>
